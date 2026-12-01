@@ -3,9 +3,10 @@ import { interfaceEvaluationsApi, findingsApi, improvementActionsApi } from '../
 import { useToast } from '../App'
 import { usePlan } from '../context/PlanContext'
 import { extractErrorMessage } from '../hooks/useApiError'
+import { type ScreenshotItem, parseScreenshots, serializeScreenshots } from '../utils/screenshots'
 import {
     Sparkles, Save, Upload, Image as ImageIcon, Code2, CheckCircle2,
-    AlertTriangle, Layers, Users, Gauge, Plus, Trash2, ArrowRight, ArrowLeft, Wand2
+    AlertTriangle, Layers, Users, Gauge, Plus, Trash2, ArrowRight, ArrowLeft, Wand2, UserCheck
 } from 'lucide-react'
 
 export interface CriterionItem {
@@ -109,6 +110,8 @@ const SEVERITY_LABELS: Record<number, { label: string; color: string }> = {
     4: { label: '4 - Catastrófico', color: 'var(--color-error)' },
 }
 
+const MAX_SCREENSHOTS = 6
+
 function calcSus(answers: number[]): SusData {
     let total = 0
     answers.forEach((val, i) => {
@@ -118,6 +121,29 @@ function calcSus(answers: number[]): SusData {
     const score = Math.round(total * 2.5 * 10) / 10
     const grade = score >= 85 ? 'A (Excelente)' : score >= 70 ? 'B (Bueno)' : score >= 55 ? 'C (Aceptable)' : score >= 40 ? 'D (Deficiente)' : 'F (Crítico)'
     return { answers, score, grade }
+}
+
+function mergeCriteriaPreservingHuman(current: CriterionItem[], aiList: CriterionItem[]): CriterionItem[] {
+    if (!Array.isArray(aiList) || aiList.length === 0) return current
+    return current.map(item => {
+        const aiMatch = aiList.find(a => a.id === item.id)
+        if (!aiMatch) return item
+        const humanFilled = item.evidence.trim().length > 0 || item.recommendation.trim().length > 0 || item.score > 0
+        if (humanFilled) {
+            return {
+                ...item,
+                // Conserva la puntuación y evidencia manual; complementa recomendación solo si estaba vacía
+                recommendation: item.recommendation.trim() ? item.recommendation : (aiMatch.recommendation || ''),
+            }
+        }
+        return {
+            ...item,
+            score: typeof aiMatch.score === 'number' ? aiMatch.score : item.score,
+            compliant: typeof aiMatch.score === 'number' ? aiMatch.score <= 1 : item.compliant,
+            evidence: aiMatch.evidence || '',
+            recommendation: aiMatch.recommendation || '',
+        }
+    })
 }
 
 export default function InterfaceEvaluation() {
@@ -133,9 +159,9 @@ export default function InterfaceEvaluation() {
     const [targetUrl, setTargetUrl] = useState('')
     const [interfaceNotes, setInterfaceNotes] = useState('')
     const [originalHtml, setOriginalHtml] = useState('')
-    const [screenshotBase64, setScreenshotBase64] = useState('')
-    const [screenshotMimeType, setScreenshotMimeType] = useState('')
+    const [screenshots, setScreenshots] = useState<ScreenshotItem[]>([])
     const [aiSummary, setAiSummary] = useState('')
+    const [humanReviewFeedback, setHumanReviewFeedback] = useState('')
     const [generationMode, setGenerationMode] = useState('')
 
     const [heuristics, setHeuristics] = useState<CriterionItem[]>(DEFAULT_HEURISTICS)
@@ -153,9 +179,9 @@ export default function InterfaceEvaluation() {
                 setTargetUrl(d.targetUrl || '')
                 setInterfaceNotes(d.interfaceNotes || '')
                 setOriginalHtml(d.originalHtml || '')
-                setScreenshotBase64(d.screenshotBase64 || '')
-                setScreenshotMimeType(d.screenshotMimeType || '')
+                setScreenshots(parseScreenshots(d.screenshotBase64, d.screenshotMimeType))
                 setAiSummary(d.aiSummary || '')
+                setHumanReviewFeedback('')
                 try {
                     const h = JSON.parse(d.heuristicsJson || '[]')
                     setHeuristics(Array.isArray(h) && h.length > 0 ? h : DEFAULT_HEURISTICS)
@@ -177,9 +203,9 @@ export default function InterfaceEvaluation() {
                 setTargetUrl('')
                 setInterfaceNotes('')
                 setOriginalHtml('')
-                setScreenshotBase64('')
-                setScreenshotMimeType('')
+                setScreenshots([])
                 setAiSummary('')
+                setHumanReviewFeedback('')
                 setHeuristics(DEFAULT_HEURISTICS)
                 setGestalt(DEFAULT_GESTALT)
                 setDcu(DEFAULT_DCU)
@@ -188,21 +214,61 @@ export default function InterfaceEvaluation() {
             .finally(() => setLoading(false))
     }, [activePlanId])
 
-    const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0]
-        if (!file) return
-        if (file.size > 4 * 1024 * 1024) {
-            addToast('La imagen supera 4MB. Usa una captura más ligera.', 'error')
+    const handleFilesUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = Array.from(e.target.files || [])
+        if (files.length === 0) return
+
+        const availableSlots = MAX_SCREENSHOTS - screenshots.length
+        if (availableSlots <= 0) {
+            addToast(`Máximo ${MAX_SCREENSHOTS} capturas por plan. Quita una para agregar otra.`, 'error')
             return
         }
-        const reader = new FileReader()
-        reader.onload = () => {
-            setScreenshotBase64(String(reader.result || ''))
-            setScreenshotMimeType(file.type || 'image/png')
-            addToast('Captura de interfaz cargada correctamente', 'success')
+
+        const selected = files.slice(0, availableSlots)
+        const invalid = selected.find(f => f.size > 3 * 1024 * 1024)
+        if (invalid) {
+            addToast(`"${invalid.name}" supera 3MB. Usa capturas más ligeras.`, 'error')
+            return
         }
-        reader.readAsDataURL(file)
+
+        Promise.all(
+            selected.map((file, idx) =>
+                new Promise<ScreenshotItem>((resolve) => {
+                    const reader = new FileReader()
+                    reader.onload = () => {
+                        const baseName = file.name.replace(/\.[^/.]+$/, '').slice(0, 40)
+                        resolve({
+                            id: `shot-${Date.now()}-${idx}`,
+                            label: baseName || `Pantalla ${screenshots.length + idx + 1}`,
+                            dataUrl: String(reader.result || ''),
+                            mimeType: file.type || 'image/png',
+                        })
+                    }
+                    reader.readAsDataURL(file)
+                })
+            )
+        ).then(newShots => {
+            setScreenshots(prev => [...prev, ...newShots])
+            addToast(`${newShots.length} captura(s) agregada(s) correctamente`, 'success')
+        })
+
+        e.target.value = ''
     }
+
+    const updateScreenshotLabel = (id: string, label: string) => {
+        setScreenshots(prev => prev.map(s => (s.id === id ? { ...s, label } : s)))
+    }
+
+    const removeScreenshot = (id: string) => {
+        setScreenshots(prev => prev.filter(s => s.id !== id))
+    }
+
+    const hasManualReview =
+        interfaceNotes.trim().length > 0 ||
+        heuristics.some(h => h.score > 0 || h.evidence.trim().length > 0 || h.recommendation.trim().length > 0) ||
+        gestalt.some(g => g.score > 0 || g.evidence.trim().length > 0 || g.recommendation.trim().length > 0) ||
+        dcu.persona.name.trim().length > 0 ||
+        dcu.scenario.trim().length > 0
 
     const handleSave = async (overrides?: { heuristics?: CriterionItem[]; gestalt?: CriterionItem[]; aiSummary?: string }) => {
         if (!activePlanId) return
@@ -212,8 +278,8 @@ export default function InterfaceEvaluation() {
                 targetUrl,
                 interfaceNotes,
                 originalHtml,
-                screenshotBase64,
-                screenshotMimeType,
+                screenshotBase64: serializeScreenshots(screenshots),
+                screenshotMimeType: screenshots[0]?.mimeType || '',
                 heuristicsJson: JSON.stringify(overrides?.heuristics ?? heuristics),
                 gestaltJson: JSON.stringify(overrides?.gestalt ?? gestalt),
                 dcuJson: JSON.stringify(dcu),
@@ -231,35 +297,55 @@ export default function InterfaceEvaluation() {
 
     const handleAnalyzeWithAi = async () => {
         if (!activePlanId) return
+        if (!hasManualReview) {
+            addToast('Primero registra tu revisión o retroalimentación previa del equipo (notas, heurísticas, Gestalt o DCU) antes de enviar a la IA.', 'error')
+            return
+        }
+
         setAnalyzing(true)
         try {
-            addToast('Analizando interfaz con Heurísticas de Nielsen, Gestalt y WCAG...', 'success')
+            addToast('Enviando tu revisión previa y capturas a la IA para validar y sugerir mejoras adicionales...', 'success')
             const res = await interfaceEvaluationsApi.analyze(activePlanId, {
                 targetUrl,
                 interfaceNotes,
                 originalHtml,
-                screenshotBase64,
-                screenshotMimeType,
+                screenshotBase64: serializeScreenshots(screenshots),
+                screenshotMimeType: screenshots[0]?.mimeType || '',
+                heuristicsJson: JSON.stringify(heuristics),
+                gestaltJson: JSON.stringify(gestalt),
+                dcuJson: JSON.stringify(dcu),
+                susJson: JSON.stringify(sus),
             })
             const data = res.data
-            const parsedH = JSON.parse(data.heuristicsJson || '[]')
-            const parsedG = JSON.parse(data.gestaltJson || '[]')
-            const parsedF = JSON.parse(data.suggestedFindingsJson || '[]')
+            const parsedH: CriterionItem[] = JSON.parse(data.heuristicsJson || '[]')
+            const parsedG: CriterionItem[] = JSON.parse(data.gestaltJson || '[]')
+            const parsedF: SuggestedFinding[] = JSON.parse(data.suggestedFindingsJson || '[]')
 
-            if (Array.isArray(parsedH) && parsedH.length > 0) setHeuristics(parsedH)
-            if (Array.isArray(parsedG) && parsedG.length > 0) setGestalt(parsedG)
+            // Fusión respetando lo que el equipo ya evaluó manualmente
+            const mergedH = mergeCriteriaPreservingHuman(heuristics, parsedH)
+            const mergedG = mergeCriteriaPreservingHuman(gestalt, parsedG)
+
+            setHeuristics(mergedH)
+            setGestalt(mergedG)
             if (Array.isArray(parsedF)) setSuggestedFindings(parsedF)
-            setAiSummary(data.summary || '')
+
+            const combinedSummary = data.humanReviewFeedback
+                ? `${data.summary}\n\nRetroalimentación sobre la revisión del equipo: ${data.humanReviewFeedback}`
+                : (data.summary || '')
+
+            setHumanReviewFeedback(data.humanReviewFeedback || '')
+            setAiSummary(combinedSummary)
             setGenerationMode(data.generationMode || '')
 
             await handleSave({
-                heuristics: Array.isArray(parsedH) && parsedH.length > 0 ? parsedH : heuristics,
-                gestalt: Array.isArray(parsedG) && parsedG.length > 0 ? parsedG : gestalt,
-                aiSummary: data.summary || '',
+                heuristics: mergedH,
+                gestalt: mergedG,
+                aiSummary: combinedSummary,
             })
-            addToast(`Análisis completado (${data.generationMode})`, 'success')
+            setActiveTab('interface')
+            addToast(`Revisión validada y complementada con IA (${data.generationMode})`, 'success')
         } catch (err) {
-            addToast(extractErrorMessage(err, 'Error al analizar la interfaz con IA'), 'error')
+            addToast(extractErrorMessage(err, 'Error al validar la revisión con IA'), 'error')
         } finally {
             setAnalyzing(false)
         }
@@ -277,7 +363,7 @@ export default function InterfaceEvaluation() {
                     priority: f.priority || 'Medium',
                     category: f.category || 'Heurísticas de Nielsen',
                     tool: f.tool || 'Observación manual',
-                    frequency: f.frequency || 'Evaluación experta',
+                    frequency: f.frequency || 'Evaluación equipo + IA',
                     recommendation: f.recommendation || '',
                 })
                 const findingId = createdFinding.data?.id
@@ -310,6 +396,9 @@ export default function InterfaceEvaluation() {
 
     const heuristicsCompliance = Math.round((heuristics.filter(h => h.score <= 1).length / heuristics.length) * 100)
     const gestaltCompliance = Math.round((gestalt.filter(g => g.score <= 1).length / gestalt.length) * 100)
+    const manualFilledCount =
+        heuristics.filter(h => h.score > 0 || h.evidence.trim().length > 0).length +
+        gestalt.filter(g => g.score > 0 || g.evidence.trim().length > 0).length
 
     if (loading) {
         return (
@@ -325,26 +414,27 @@ export default function InterfaceEvaluation() {
                 <div>
                     <h2 className="page-header-title">Evaluación de Interfaz (Métodos IHC)</h2>
                     <p className="page-header-subtitle">
-                        Evalúa la interfaz objetivo con las 10 Heurísticas de Nielsen, Leyes de Gestalt, DCU (Persona / Journey) y escala SUS
+                        Paso 1: Sube tus capturas y registra la revisión previa de tu equipo · Paso 2: Envía tu revisión a la IA para validar y complementar mejoras
                     </p>
                 </div>
                 <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
                     <button
-                        onClick={handleAnalyzeWithAi}
-                        disabled={!activePlanId || isReadOnly || analyzing}
-                        className="btn btn-secondary"
-                        style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}
-                    >
-                        <Wand2 size={16} aria-hidden="true" style={{ color: 'var(--color-primary)' }} />
-                        {analyzing ? 'Analizando con IA...' : 'Analizar Interfaz con IA'}
-                    </button>
-                    <button
                         onClick={() => handleSave()}
                         disabled={!activePlanId || isReadOnly || saving}
-                        className="btn btn-primary"
+                        className="btn btn-secondary"
                     >
                         <Save size={16} aria-hidden="true" />
-                        {saving ? 'Guardando...' : 'Guardar Evaluación'}
+                        {saving ? 'Guardando...' : 'Guardar Revisión'}
+                    </button>
+                    <button
+                        onClick={handleAnalyzeWithAi}
+                        disabled={!activePlanId || isReadOnly || analyzing}
+                        className="btn btn-primary"
+                        style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}
+                        title="Envía tus capturas y tu revisión manual previa para que la IA la valide y proponga mejoras adicionales"
+                    >
+                        <Wand2 size={16} aria-hidden="true" />
+                        {analyzing ? 'Validando revisión con IA...' : 'Validar y Complementar con IA'}
                     </button>
                 </div>
             </div>
@@ -355,6 +445,22 @@ export default function InterfaceEvaluation() {
                     <span>El plan "<strong>{activePlan.projectName}</strong>" está en modo solo lectura.</span>
                 </div>
             )}
+
+            {/* Indicador del flujo Humano primero -> IA después */}
+            <div className="card-layout" style={{ padding: 'var(--space-3) var(--space-4)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, borderLeft: '4px solid var(--color-primary)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 'var(--font-size-xs)' }}>
+                    <UserCheck size={18} style={{ color: hasManualReview ? 'var(--color-success)' : 'var(--color-warning)', flexShrink: 0 }} />
+                    <span>
+                        <strong>Flujo recomendado:</strong>{' '}
+                        {hasManualReview
+                            ? `Revisión previa del equipo detectada (${manualFilledCount} criterios / notas registradas). Ya puedes enviar tu retroalimentación a la IA para que la valide y complemente sin borrar tu trabajo.`
+                            : 'Primero sube las capturas y registra tu propia revisión y retroalimentación del equipo (notas, Heurísticas, Gestalt, DCU o SUS). Luego presiona "Validar y Complementar con IA".'}
+                    </span>
+                </div>
+                <span className={`badge ${hasManualReview ? 'badge-completada' : 'badge-media'}`}>
+                    {hasManualReview ? '✓ Revisión previa lista' : 'Pendiente revisión previa'}
+                </span>
+            </div>
 
             {/* KPIs rápidos de los métodos */}
             <div className="dashboard-kpi-row">
@@ -390,8 +496,8 @@ export default function InterfaceEvaluation() {
                         <ImageIcon size={20} style={{ color: '#7c3aed' }} />
                     </div>
                     <div className="kpi-card-content">
-                        <div className="kpi-card-value" style={{ color: '#7c3aed' }}>{screenshotBase64 ? 'Sí' : 'No'}</div>
-                        <div className="kpi-card-label">Captura Cargada</div>
+                        <div className="kpi-card-value" style={{ color: '#7c3aed' }}>{screenshots.length}/{MAX_SCREENSHOTS}</div>
+                        <div className="kpi-card-label">Capturas Cargadas</div>
                     </div>
                 </div>
             </div>
@@ -399,7 +505,7 @@ export default function InterfaceEvaluation() {
             {/* Tabs */}
             <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }} role="tablist">
                 {[
-                    { id: 'interface', label: '1. Interfaz y Análisis IA', icon: ImageIcon },
+                    { id: 'interface', label: '1. Capturas y Revisión Previa', icon: ImageIcon },
                     { id: 'heuristics', label: '2. 10 Heurísticas de Nielsen', icon: CheckCircle2 },
                     { id: 'gestalt', label: '3. Leyes de Gestalt', icon: Layers },
                     { id: 'dcu', label: '4. DCU (Persona / Journey)', icon: Users },
@@ -419,84 +525,110 @@ export default function InterfaceEvaluation() {
                 ))}
             </div>
 
-            {/* TAB 1: INTERFAZ OBJETIVO + ANÁLISIS IA */}
+            {/* TAB 1: MÚLTIPLES CAPTURAS + RETROALIMENTACIÓN PREVIA DEL EQUIPO + COMPLEMENTO IA */}
             {activeTab === 'interface' && (
                 <div style={{ display: 'grid', gap: 'var(--space-5)' }}>
                     <div className="card-layout" style={{ padding: 'var(--space-5)', display: 'grid', gap: 'var(--space-4)' }}>
-                        <h3 style={{ margin: 0, fontSize: 'var(--font-size-md)', fontWeight: 700 }}>Interfaz Original a Evaluar</h3>
-                        <div className="form-grid-2">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                             <div>
-                                <label htmlFor="targetUrl" className="form-label">URL de referencia (opcional)</label>
-                                <input
-                                    id="targetUrl"
-                                    value={targetUrl}
-                                    onChange={e => setTargetUrl(e.target.value)}
-                                    className="form-input"
-                                    placeholder="https://ejemplo.com/modulo"
-                                    disabled={isReadOnly}
-                                />
+                                <h3 style={{ margin: 0, fontSize: 'var(--font-size-md)', fontWeight: 700 }}>
+                                    Capturas de la Interfaz Evaluada ({screenshots.length}/{MAX_SCREENSHOTS})
+                                </h3>
+                                <p style={{ margin: 0, fontSize: 'var(--font-size-xs)', color: 'var(--text-secondary)' }}>
+                                    Sube varias pantallas del flujo evaluado (ej. Inicio, Formulario, Listado, Detalle) y etiqueta cada una.
+                                </p>
                             </div>
-                            <div>
-                                <label htmlFor="screenshotInput" className="form-label">Subir captura de pantalla (PNG / JPG / WEBP)</label>
-                                <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }}>
-                                    <label
-                                        htmlFor="screenshotInput"
-                                        className="btn btn-secondary"
-                                        style={{ cursor: isReadOnly ? 'not-allowed' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                                    >
-                                        <Upload size={15} /> {screenshotBase64 ? 'Cambiar captura' : 'Subir imagen'}
-                                    </label>
-                                    <input
-                                        id="screenshotInput"
-                                        type="file"
-                                        accept="image/png,image/jpeg,image/webp"
-                                        onChange={handleFileUpload}
-                                        disabled={isReadOnly}
-                                        style={{ display: 'none' }}
-                                    />
-                                    {screenshotBase64 && !isReadOnly && (
-                                        <button type="button" onClick={() => { setScreenshotBase64(''); setScreenshotMimeType('') }} className="btn btn-danger btn-sm">
-                                            Quitar
-                                        </button>
-                                    )}
-                                </div>
+                            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                                <label
+                                    htmlFor="screenshotInput"
+                                    className="btn btn-primary"
+                                    style={{ cursor: isReadOnly || screenshots.length >= MAX_SCREENSHOTS ? 'not-allowed' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, opacity: screenshots.length >= MAX_SCREENSHOTS ? 0.5 : 1 }}
+                                >
+                                    <Upload size={15} /> Agregar capturas
+                                </label>
+                                <input
+                                    id="screenshotInput"
+                                    type="file"
+                                    multiple
+                                    accept="image/png,image/jpeg,image/webp"
+                                    onChange={handleFilesUpload}
+                                    disabled={isReadOnly || screenshots.length >= MAX_SCREENSHOTS}
+                                    style={{ display: 'none' }}
+                                />
                             </div>
                         </div>
 
-                        {screenshotBase64 && (
-                            <div style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-3)', background: 'var(--bg-secondary)' }}>
-                                <p className="form-label" style={{ marginBottom: 'var(--space-2)' }}>Vista previa de la interfaz original</p>
-                                <img
-                                    src={screenshotBase64}
-                                    alt="Captura de la interfaz a evaluar"
-                                    style={{ maxHeight: 340, maxWidth: '100%', objectFit: 'contain', borderRadius: 'var(--radius-md)', display: 'block', margin: '0 auto' }}
-                                />
+                        {screenshots.length > 0 ? (
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 'var(--space-3)' }}>
+                                {screenshots.map((shot, idx) => (
+                                    <div key={shot.id} style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-3)', background: 'var(--bg-secondary)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                                            <span className="badge badge-enprogreso">#{idx + 1}</span>
+                                            <input
+                                                value={shot.label}
+                                                onChange={e => updateScreenshotLabel(shot.id, e.target.value)}
+                                                className="form-input"
+                                                style={{ padding: '4px 8px', fontSize: 12, flex: 1 }}
+                                                placeholder={`Pantalla ${idx + 1}`}
+                                                disabled={isReadOnly}
+                                            />
+                                            {!isReadOnly && (
+                                                <button type="button" onClick={() => removeScreenshot(shot.id)} className="btn btn-danger btn-sm" title="Quitar captura">
+                                                    <Trash2 size={12} />
+                                                </button>
+                                            )}
+                                        </div>
+                                        <img
+                                            src={shot.dataUrl}
+                                            alt={shot.label}
+                                            style={{ height: 170, width: '100%', objectFit: 'contain', borderRadius: 'var(--radius-md)', background: '#0f172a0d' }}
+                                        />
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            <div style={{ border: '2px dashed var(--border-color)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-6)', textAlign: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-size-sm)' }}>
+                                Aún no has cargado capturas. Haz clic en <strong>"Agregar capturas"</strong> para subir entre 1 y {MAX_SCREENSHOTS} pantallas.
                             </div>
                         )}
 
                         <div>
-                            <label htmlFor="interfaceNotes" className="form-label">Contexto / Problemas percibidos en la interfaz</label>
+                            <label htmlFor="targetUrl" className="form-label">URL de referencia (opcional)</label>
+                            <input
+                                id="targetUrl"
+                                value={targetUrl}
+                                onChange={e => setTargetUrl(e.target.value)}
+                                className="form-input"
+                                placeholder="https://ejemplo.com/modulo"
+                                disabled={isReadOnly}
+                            />
+                        </div>
+
+                        <div>
+                            <label htmlFor="interfaceNotes" className="form-label">
+                                Retroalimentación y Revisión Previa del Equipo Evaluador <span style={{ color: 'var(--color-error)' }}>*</span>
+                            </label>
                             <textarea
                                 id="interfaceNotes"
                                 value={interfaceNotes}
                                 onChange={e => setInterfaceNotes(e.target.value)}
                                 className="form-input"
-                                rows={3}
-                                placeholder="Describe qué hace esta pantalla, qué problemas han reportado los usuarios o qué flujo quieres evaluar..."
+                                rows={4}
+                                placeholder="Escribe aquí qué probaron ustedes manualmente en la interfaz, qué problemas detectaron con los usuarios, qué mejoras proponen y qué le piden revisar/complementar a la IA..."
                                 disabled={isReadOnly}
                             />
                         </div>
 
                         <div>
                             <label htmlFor="originalHtml" className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <Code2 size={14} /> Código HTML / CSS original (opcional — mejora la precisión del análisis y del rediseño IA)
+                                <Code2 size={14} /> Código HTML / CSS original (opcional)
                             </label>
                             <textarea
                                 id="originalHtml"
                                 value={originalHtml}
                                 onChange={e => setOriginalHtml(e.target.value)}
                                 className="form-input"
-                                rows={5}
+                                rows={4}
                                 style={{ fontFamily: 'monospace', fontSize: 12 }}
                                 placeholder="Pega aquí el HTML/CSS actual de la pantalla si lo tienes..."
                                 disabled={isReadOnly}
@@ -504,15 +636,31 @@ export default function InterfaceEvaluation() {
                         </div>
                     </div>
 
+                    {humanReviewFeedback && (
+                        <div className="card-layout" style={{ padding: 'var(--space-5)', borderLeft: '4px solid var(--color-success)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-2)', flexWrap: 'wrap', gap: 8 }}>
+                                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--color-success)' }}>
+                                    <UserCheck size={16} /> Retroalimentación de la IA sobre tu Revisión Previa
+                                </strong>
+                                {generationMode && <span className="badge badge-completada">{generationMode}</span>}
+                            </div>
+                            <p style={{ margin: 0, fontSize: 'var(--font-size-sm)', lineHeight: 1.6, color: 'var(--text-primary)', whiteSpace: 'pre-line' }}>
+                                {humanReviewFeedback}
+                            </p>
+                        </div>
+                    )}
+
                     {aiSummary && (
                         <div className="card-layout" style={{ padding: 'var(--space-5)', borderLeft: '4px solid var(--color-primary)' }}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-2)', flexWrap: 'wrap', gap: 8 }}>
                                 <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--color-primary)' }}>
-                                    <Sparkles size={16} /> Diagnóstico Ejecutivo de IA
+                                    <Sparkles size={16} /> Diagnóstico Consolidado (Equipo + IA)
                                 </strong>
                                 {generationMode && <span className="badge badge-enprogreso">{generationMode}</span>}
                             </div>
-                            <p style={{ margin: 0, fontSize: 'var(--font-size-sm)', lineHeight: 1.6, color: 'var(--text-primary)' }}>{aiSummary}</p>
+                            <p style={{ margin: 0, fontSize: 'var(--font-size-sm)', lineHeight: 1.6, color: 'var(--text-primary)', whiteSpace: 'pre-line' }}>
+                                {aiSummary}
+                            </p>
                         </div>
                     )}
 
@@ -521,10 +669,10 @@ export default function InterfaceEvaluation() {
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
                                 <div>
                                     <h3 style={{ margin: 0, fontSize: 'var(--font-size-md)', fontWeight: 700 }}>
-                                        Hallazgos y Mejoras Detectados por IA ({suggestedFindings.length})
+                                        Hallazgos y Mejoras Complementarios Sugeridos ({suggestedFindings.length})
                                     </h3>
                                     <p style={{ margin: 0, fontSize: 'var(--font-size-xs)', color: 'var(--text-secondary)' }}>
-                                        Puedes insertarlos automáticamente en los módulos de Hallazgos y Acciones de Mejora del plan.
+                                        Basados en tu revisión previa y tus capturas. Puedes insertarlos automáticamente en Hallazgos y Acciones de Mejora.
                                     </p>
                                 </div>
                                 <button
@@ -580,7 +728,7 @@ export default function InterfaceEvaluation() {
                             </div>
                             <div className="form-grid-2">
                                 <div>
-                                    <label className="form-label">Evidencia / Problema observado</label>
+                                    <label className="form-label">Evidencia / Problema observado por el equipo</label>
                                     <textarea
                                         value={h.evidence}
                                         onChange={e => updateCriterion(heuristics, setHeuristics, idx, 'evidence', e.target.value)}
@@ -811,7 +959,7 @@ export default function InterfaceEvaluation() {
             {/* Barra de navegación entre etapas */}
             {(() => {
                 const orderedTabs: { id: 'interface' | 'heuristics' | 'gestalt' | 'dcu' | 'sus'; short: string }[] = [
-                    { id: 'interface', short: '1. Interfaz y Análisis IA' },
+                    { id: 'interface', short: '1. Capturas y Revisión' },
                     { id: 'heuristics', short: '2. 10 Heurísticas' },
                     { id: 'gestalt', short: '3. Leyes de Gestalt' },
                     { id: 'dcu', short: '4. DCU (Persona / Journey)' },
@@ -890,16 +1038,28 @@ export default function InterfaceEvaluation() {
                                 <ArrowRight size={16} aria-hidden="true" />
                             </button>
                         ) : (
-                            <button
-                                type="button"
-                                onClick={() => handleSave()}
-                                disabled={!activePlanId || isReadOnly || saving}
-                                className="btn btn-primary"
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                            >
-                                <Save size={16} aria-hidden="true" />
-                                {saving ? 'Guardando...' : 'Finalizar y Guardar Evaluación'}
-                            </button>
+                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                                <button
+                                    type="button"
+                                    onClick={() => handleSave()}
+                                    disabled={!activePlanId || isReadOnly || saving}
+                                    className="btn btn-secondary"
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                                >
+                                    <Save size={16} aria-hidden="true" />
+                                    {saving ? 'Guardando...' : 'Guardar Revisión'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleAnalyzeWithAi}
+                                    disabled={!activePlanId || isReadOnly || analyzing}
+                                    className="btn btn-primary"
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                                >
+                                    <Wand2 size={16} aria-hidden="true" />
+                                    {analyzing ? 'Validando con IA...' : 'Enviar Revisión a la IA'}
+                                </button>
+                            </div>
                         )}
                     </div>
                 )

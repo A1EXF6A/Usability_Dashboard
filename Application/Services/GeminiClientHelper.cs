@@ -157,6 +157,74 @@ namespace Application.Services
             return raw.Trim();
         }
 
+        public static List<(string Label, string MimeType, string RawBase64)> ExtractScreenshots(
+            string? screenshotField,
+            string? fallbackMime = "image/png",
+            int maxImages = 6)
+        {
+            var list = new List<(string, string, string)>();
+            if (string.IsNullOrWhiteSpace(screenshotField)) return list;
+
+            var trimmed = screenshotField.Trim();
+
+            // Nuevo formato: JSON array de capturas [{ label, dataUrl, mimeType }]
+            if (trimmed.StartsWith("["))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(trimmed);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                    {
+                        int idx = 1;
+                        foreach (var item in doc.RootElement.EnumerateArray())
+                        {
+                            if (list.Count >= maxImages) break;
+                            var label = item.TryGetProperty("label", out var lProp) ? lProp.GetString() ?? $"Pantalla {idx}" : $"Pantalla {idx}";
+                            var dataUrl = item.TryGetProperty("dataUrl", out var dProp) ? dProp.GetString() ?? "" : "";
+                            var mimeHint = item.TryGetProperty("mimeType", out var mProp) ? mProp.GetString() ?? fallbackMime ?? "image/png" : fallbackMime ?? "image/png";
+                            var (mime, raw) = ParseSingleDataUrl(dataUrl, mimeHint);
+                            if (!string.IsNullOrWhiteSpace(raw))
+                            {
+                                list.Add((label, mime, raw));
+                                idx++;
+                            }
+                        }
+                    }
+                    return list;
+                }
+                catch
+                {
+                    // Si no es JSON válido, intentar como única imagen legacy
+                }
+            }
+
+            // Formato anterior (una sola imagen base64 / dataUrl)
+            var (singleMime, singleRaw) = ParseSingleDataUrl(trimmed, fallbackMime ?? "image/png");
+            if (!string.IsNullOrWhiteSpace(singleRaw))
+            {
+                list.Add(("Pantalla principal", singleMime, singleRaw));
+            }
+            return list;
+        }
+
+        private static (string Mime, string RawBase64) ParseSingleDataUrl(string dataUrl, string fallbackMime)
+        {
+            if (string.IsNullOrWhiteSpace(dataUrl)) return ("image/png", "");
+            var trimmed = dataUrl.Trim();
+            if (trimmed.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            {
+                var commaIdx = trimmed.IndexOf(',');
+                if (commaIdx > 0)
+                {
+                    var header = trimmed.Substring(5, commaIdx - 5);
+                    var semiIdx = header.IndexOf(';');
+                    var mime = semiIdx > 0 ? header.Substring(0, semiIdx) : header;
+                    return (string.IsNullOrWhiteSpace(mime) ? "image/png" : mime, trimmed.Substring(commaIdx + 1));
+                }
+            }
+            return (string.IsNullOrWhiteSpace(fallbackMime) ? "image/png" : fallbackMime, trimmed);
+        }
+
         private static string Truncate(string s, int max) =>
             string.IsNullOrEmpty(s) ? "" : (s.Length <= max ? s : s.Substring(0, max) + "...");
     }

@@ -140,7 +140,13 @@ namespace Application.Services
             string? customInstructions,
             string apiKey)
         {
-            var hasScreenshot = evaluation != null && !string.IsNullOrWhiteSpace(evaluation.ScreenshotBase64);
+            var screenshots = evaluation != null
+                ? GeminiClientHelper.ExtractScreenshots(evaluation.ScreenshotBase64, evaluation.ScreenshotMimeType, maxImages: 6)
+                : new List<(string Label, string MimeType, string RawBase64)>();
+            var hasScreenshot = screenshots.Any();
+            var screensDesc = hasScreenshot
+                ? string.Join(", ", screenshots.Select((s, i) => $"Captura {i + 1}: {s.Label}"))
+                : "Ninguna captura adjunta";
             var ctx = new StringBuilder();
             ctx.AppendLine($"Proyecto: {plan.ProjectName}");
             ctx.AppendLine($"Producto: {plan.Product}");
@@ -219,13 +225,13 @@ namespace Application.Services
             }
 
             var screenshotInstruction = hasScreenshot
-                ? @"REGLA CRÍTICA SOBRE LA CAPTURA ADJUNTA:
-- Se ha adjuntado una CAPTURA DE PANTALLA REAL de la interfaz original que estamos evaluando.
-- DEBES analizar visualmente la captura (nombre de la empresa/marca, menú lateral/navegación, barra superior, tarjetas KPI, tablas y columnas reales, buscadores, botones y datos visibles) y RECONSTRUIR ESA MISMA APLICACIÓN REAL, pero rediseñada con calidad UI/UX profesional de nivel producción.
-- Si los metadatos del plan contienen texto de prueba sin sentido (como 'ssss', 'dddddd', 'algo', 'test'), IGNÓRALOS y usa el nombre real, los módulos reales y el dominio que aparecen en la captura de pantalla.
-- Mantén el mismo negocio y sus secciones reales, haciendo que al comparar ANTES vs. DESPUÉS sea inmediatamente evidente una mejora drástica en estética, orden, contraste, jerarquía visual, claridad de acciones e interactividad."
+                ? $@"REGLA CRÍTICA SOBRE LAS CAPTURAS ADJUNTAS ({screenshots.Count} pantalla(s): {screensDesc}) Y LA RETROALIMENTACIÓN PREVIA DEL EQUIPO:
+- Se han adjuntado {screenshots.Count} CAPTURA(S) DE PANTALLA REALES de la interfaz evaluada por el equipo.
+- DEBES analizar visualmente TODAS las capturas (marca/empresa real, menú lateral/navegación, tarjetas KPI, tablas, formularios, módulos) Y aplicar de forma directa la RETROALIMENTACIÓN PREVIA que el equipo registró en sus notas, Heurísticas de Nielsen, Leyes de Gestalt, pruebas con usuarios, hallazgos y acciones de mejora.
+- Si se subieron varias capturas (ej. distintas vistas/módulos del sistema), construye una navegación funcional (menú lateral o pestañas) que permita alternar e interactuar con las pantallas principales rediseñadas dentro del mismo prototipo!
+- Si los metadatos del plan contienen texto de prueba sin sentido (como 'ssss', 'dddddd', 'algo'), IGNÓRALOS y usa el nombre real, los módulos reales y el dominio visibles en las capturas."
                 : @"REGLA DE CONTENIDO:
-- Construye la interfaz real y funcional del producto/módulo descrito en el plan (con datos de ejemplo realistas del dominio, navegación real, tablas/tarjetas/formularios pertinentes). NO muestres tarjetas genéricas que digan 'Tarea 1 / Tarea 2'.";
+- Construye la interfaz real y funcional del producto/módulo descrito en el plan incorporando directamente la retroalimentación previa del equipo, sus pruebas con usuarios, hallazgos y mejoras. NO muestres tarjetas genéricas que digan 'Tarea 1 / Tarea 2'.";
 
             var prompt = $@"Eres un Diseñador de Producto Principal (Staff UI/UX Designer) y Arquitecto Frontend experto en Interacción Humano-Computador (IHC), Heurísticas de Nielsen, Leyes de Gestalt y Accesibilidad WCAG 2.1 AA.
 
@@ -269,20 +275,17 @@ Incluye entre 5 y 7 elementos específicos en `changesSummary`.";
 
             var parts = new List<object> { new { text = prompt } };
 
-            if (hasScreenshot && evaluation != null)
+            foreach (var shot in screenshots)
             {
-                var (mime, rawB64) = ParseDataUrl(evaluation.ScreenshotBase64, evaluation.ScreenshotMimeType);
-                if (!string.IsNullOrWhiteSpace(rawB64))
+                parts.Add(new { text = $"[Captura original evaluada: {shot.Label}]" });
+                parts.Add(new
                 {
-                    parts.Add(new
+                    inline_data = new
                     {
-                        inline_data = new
-                        {
-                            mime_type = mime,
-                            data = rawB64
-                        }
-                    });
-                }
+                        mime_type = shot.MimeType,
+                        data = shot.RawBase64
+                    }
+                });
             }
 
             var requestBody = new

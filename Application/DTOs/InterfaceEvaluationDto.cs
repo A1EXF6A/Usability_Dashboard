@@ -41,11 +41,17 @@ namespace Application.DTOs
         public string OriginalHtml { get; set; } = string.Empty;
         public string ScreenshotBase64 { get; set; } = string.Empty;
         public string ScreenshotMimeType { get; set; } = string.Empty;
+        // Revisión previa hecha manualmente por el equipo evaluador
+        public string HeuristicsJson { get; set; } = "[]";
+        public string GestaltJson { get; set; } = "[]";
+        public string DcuJson { get; set; } = "{}";
+        public string SusJson { get; set; } = "{}";
     }
 
     public class AiInterfaceAnalysisResponseDto
     {
         public string Summary { get; set; } = string.Empty;
+        public string HumanReviewFeedback { get; set; } = string.Empty;
         public string HeuristicsJson { get; set; } = "[]";
         public string GestaltJson { get; set; } = "[]";
         public string SuggestedFindingsJson { get; set; } = "[]";
