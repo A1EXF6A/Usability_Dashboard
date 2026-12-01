@@ -25,6 +25,8 @@ public static class ApplicationExtensions
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<ITestSessionService, TestSessionService>();
         services.AddScoped<ISprintBacklogService, SprintBacklogService>();
+        services.AddScoped<IInterfaceEvaluationService, InterfaceEvaluationService>();
+        services.AddScoped<IPrototypeService, PrototypeService>();
 
         return services;
     }

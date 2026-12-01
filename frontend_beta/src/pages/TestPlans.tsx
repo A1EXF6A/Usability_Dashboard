@@ -370,15 +370,9 @@ export default function TestPlans() {
                         <textarea id="drawerScope" value={form.scope} onChange={e => setForm(f => ({ ...f, scope: e.target.value }))} className="form-input" rows={2} placeholder="Define el alcance de las pruebas" />
                     </div>
 
-                    <div className="form-grid-2">
-                        <div>
-                            <label htmlFor="drawerLocation" className="form-label">Ubicación</label>
-                            <input id="drawerLocation" value={form.location} onChange={e => setForm(f => ({ ...f, location: e.target.value }))} className="form-input" placeholder="Ej: Laboratorio 2 / Remoto" />
-                        </div>
-                        <div>
-                            <label htmlFor="drawerDuration" className="form-label">Duración estimada (minutos) <span style={{ color: 'var(--color-error)' }}>*</span></label>
-                            <input id="drawerDuration" type="number" min="1" value={form.estimatedDuration} onChange={e => setForm(f => ({ ...f, estimatedDuration: e.target.value }))} className="form-input" placeholder="Ej: 45" required />
-                        </div>
+                    <div>
+                        <label htmlFor="drawerDuration" className="form-label">Duración estimada (minutos) <span style={{ color: 'var(--color-error)' }}>*</span></label>
+                        <input id="drawerDuration" type="number" min="1" value={form.estimatedDuration} onChange={e => setForm(f => ({ ...f, estimatedDuration: e.target.value }))} className="form-input" placeholder="Ej: 45" required />
                     </div>
 
                     <div className="form-footer-sticky">

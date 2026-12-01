@@ -85,6 +85,22 @@ export const testSessionsApi = {
 // ── Dashboard ──
 export const dashboardApi = {
     getStats: (testPlanId?: Guid) => api.get('/Dashboard/stats', { params: { testPlanId } }),
+    getMatrices: (testPlanId: Guid) => api.get('/Dashboard/matrices', { params: { testPlanId } }),
+};
+
+// ── InterfaceEvaluations (Métodos IHC: Nielsen, Gestalt, DCU, SUS) ──
+export const interfaceEvaluationsApi = {
+    getByPlan: (planId: Guid) => api.get(`/InterfaceEvaluations/by-plan/${planId}`),
+    save: (planId: Guid, data: any) => api.post(`/InterfaceEvaluations/save/${planId}`, data),
+    analyze: (planId: Guid, data: any) => api.post(`/InterfaceEvaluations/analyze/${planId}`, data),
+};
+
+// ── Prototypes (Constructor de Interfaz IA) ──
+export const prototypesApi = {
+    getByPlan: (planId: Guid) => api.get(`/Prototypes/by-plan/${planId}`),
+    generate: (data: { testPlanId: Guid; customInstructions?: string; basePrototypeId?: Guid }) =>
+        api.post('/Prototypes/generate', data),
+    delete: (id: Guid) => api.delete(`/Prototypes/${id}`),
 };
 
 // ── SprintBacklog ──

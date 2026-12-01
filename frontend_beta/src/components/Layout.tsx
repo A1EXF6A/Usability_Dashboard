@@ -3,9 +3,10 @@ import { Outlet, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
     LayoutDashboard, FileText, ListChecks, MessageSquareText,
     Eye, Search, Lightbulb, ChevronRight, FolderKanban, Sparkles, Users, CalendarRange,
-    Menu, X, Lock, ShieldCheck, ClipboardList
+    Menu, X, Lock, ShieldCheck, ClipboardList, Sun, Moon, Layers, Grid3X3, Wand2
 } from 'lucide-react'
 import { usePlan } from '../context/PlanContext'
+import { useTheme } from '../context/ThemeContext'
 import PlanSelector from './PlanSelector'
 import AiCopilot from './AiCopilot'
 
@@ -23,6 +24,7 @@ const phases = [
     {
         title: 'Fase 2 — Ejecución',
         items: [
+            { to: '/evaluacion-metodos', icon: Layers, label: 'Evaluación IHC', detail: 'Nielsen, Gestalt, DCU y SUS', sectionKey: 'evaluacion_ihc' },
             { to: '/tareas', icon: ListChecks, label: 'Gestión de Tareas', detail: 'Escenarios y criterios', sectionKey: 'tareas' },
             { to: '/sesiones', icon: CalendarRange, label: 'Sesiones de Prueba', detail: 'Agenda de trabajo de campo', sectionKey: 'sesiones' },
             { to: '/observaciones', icon: Eye, label: 'Observaciones', detail: 'Registro de resultados', sectionKey: 'observaciones' },
@@ -31,10 +33,12 @@ const phases = [
     {
         title: 'Fase 3 — Análisis y Cierre',
         items: [
-            { to: '/backlog', icon: ClipboardList, label: 'Sprint Backlog', detail: 'Backlog de desarrollo ágil', sectionKey: 'backlog' },
             { to: '/hallazgos', icon: Search, label: 'Hallazgos', detail: 'Síntesis de problemas', sectionKey: 'hallazgos' },
             { to: '/mejoras', icon: Lightbulb, label: 'Acciones de Mejora', detail: 'Plan de mejoras', sectionKey: 'mejoras' },
             { to: '/accesibilidad', icon: ShieldCheck, label: 'Accesibilidad', detail: 'Auditorías WAVE, Stark, Lighthouse', sectionKey: 'accesibilidad' },
+            { to: '/matrices', icon: Grid3X3, label: 'Matrices y Mejoras', detail: 'Heatmaps, priorización y trazabilidad', sectionKey: 'matrices' },
+            { to: '/backlog', icon: ClipboardList, label: 'Sprint Backlog', detail: 'Backlog de desarrollo ágil', sectionKey: 'backlog' },
+            { to: '/prototipo-ia', icon: Wand2, label: 'Prototipo IA', detail: 'Interfaz reconstruida por IA', sectionKey: 'prototipo_ia' },
         ]
     }
 ]
@@ -43,6 +47,7 @@ export default function Layout() {
     const location = useLocation()
     const navigate = useNavigate()
     const [sidebarOpen, setSidebarOpen] = useState(false)
+    const { theme, toggleTheme } = useTheme()
     const { activePlan, canAccessPhase2, canAccessPhase3, phase2Missing, phase3Missing, sectionDone, needsPlanSelection, loading } = usePlan()
 
     // Redirect first-time users to /planes so they can create or pick a plan
@@ -135,6 +140,19 @@ export default function Layout() {
                             <div className="layout-plan-selector">
                                 <PlanSelector />
                             </div>
+                            <button
+                                type="button"
+                                onClick={toggleTheme}
+                                className="theme-toggle-btn"
+                                aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+                                title={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+                            >
+                                {theme === 'dark' ? (
+                                    <Sun size={18} aria-hidden="true" className="theme-toggle-icon theme-toggle-sun" />
+                                ) : (
+                                    <Moon size={18} aria-hidden="true" className="theme-toggle-icon theme-toggle-moon" />
+                                )}
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -203,9 +221,9 @@ export default function Layout() {
                                         /* ACCESIBILIDAD: SVG con role="img" y title (WCAG 1.1.1) */
                                         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="nav-check-icon" role="img" aria-label="Sección completada">
                                             <title>Sección completada</title>
-                                            <circle cx="8" cy="8" r="7" fill="#10b981" opacity="0.15" />
-                                            <circle cx="8" cy="8" r="7" stroke="#10b981" strokeWidth="1.2" />
-                                            <path d="M5 8l2 2 4-4" stroke="#10b981" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                                            <circle cx="8" cy="8" r="7" fill="var(--color-success-500)" opacity="0.15" />
+                                            <circle cx="8" cy="8" r="7" stroke="var(--color-success-500)" strokeWidth="1.2" />
+                                            <path d="M5 8l2 2 4-4" stroke="var(--color-success-500)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                                         </svg>
                                     ) : (
                                         <planItem.icon size={16} aria-hidden="true" className="nav-icon" />
@@ -301,9 +319,9 @@ export default function Layout() {
                                                         {sectionDone[item.sectionKey] ? (
                                                             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="nav-check-icon" role="img" aria-label="Completado">
                                                                 <title>Completado</title>
-                                                                <circle cx="8" cy="8" r="7" fill="#10b981" opacity="0.15" />
-                                                                <circle cx="8" cy="8" r="7" stroke="#10b981" strokeWidth="1.2" />
-                                                                <path d="M5 8l2 2 4-4" stroke="#10b981" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                                                                <circle cx="8" cy="8" r="7" fill="var(--color-success-500)" opacity="0.15" />
+                                                                <circle cx="8" cy="8" r="7" stroke="var(--color-success-500)" strokeWidth="1.2" />
+                                                                <path d="M5 8l2 2 4-4" stroke="var(--color-success-500)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                                                             </svg>
                                                         ) : (
                                                             <item.icon size={16} aria-hidden="true" className="nav-icon" />

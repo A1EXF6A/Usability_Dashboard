@@ -20,5 +20,12 @@ namespace UsabilityDashboard_API.Controllers
             var stats = await _service.GetStatsAsync(testPlanId);
             return Ok(stats);
         }
+
+        [HttpGet("matrices")]
+        public async Task<IActionResult> GetMatrices([FromQuery] Guid testPlanId)
+        {
+            var matrices = await _service.GetMatricesAsync(testPlanId);
+            return Ok(matrices);
+        }
     }
 }

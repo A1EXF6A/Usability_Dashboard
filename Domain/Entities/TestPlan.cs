@@ -31,5 +31,7 @@ namespace Domain.Entities
         public ICollection<TestSession> Sessions { get; set; } 
         public ICollection<Finding> Findings { get; set; }
         public SprintBacklog? SprintBacklog { get; set; }
+        public InterfaceEvaluation? InterfaceEvaluation { get; set; }
+        public ICollection<GeneratedPrototype> GeneratedPrototypes { get; set; } = new List<GeneratedPrototype>();
     }
 }

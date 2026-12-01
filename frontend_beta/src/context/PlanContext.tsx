@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react'
-import { testPlansApi, participantsApi, moderatorScriptsApi, testTasksApi, testSessionsApi, observationLogsApi, findingsApi, improvementActionsApi, sprintBacklogApi } from '../api'
+import { testPlansApi, participantsApi, moderatorScriptsApi, testTasksApi, testSessionsApi, observationLogsApi, findingsApi, improvementActionsApi, sprintBacklogApi, interfaceEvaluationsApi, prototypesApi } from '../api'
 
 interface Plan {
   id: string
@@ -79,14 +79,16 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
       return
     }
     try {
-      const [participantsReq, scriptReq, tasksReq, sessionsReq, logsReq, findingsReq, backlogReq] = await Promise.all([
+      const [participantsReq, scriptReq, tasksReq, sessionsReq, logsReq, findingsReq, backlogReq, evalReq, protoReq] = await Promise.all([
         participantsApi.getAll(),
         moderatorScriptsApi.getByPlan(activePlanId).catch(() => ({ data: null })),
         testTasksApi.getByPlan(activePlanId),
         testSessionsApi.getAll(activePlanId),
         observationLogsApi.getAll(),
         findingsApi.getByPlan(activePlanId).catch(() => ({ data: [] })),
-        sprintBacklogApi.getByPlan(activePlanId).catch(() => ({ data: null }))
+        sprintBacklogApi.getByPlan(activePlanId).catch(() => ({ data: null })),
+        interfaceEvaluationsApi.getByPlan(activePlanId).catch(() => ({ data: null })),
+        prototypesApi.getByPlan(activePlanId).catch(() => ({ data: [] }))
       ])
 
       const hasParticipants = (participantsReq.data?.length ?? 0) > 0
@@ -135,16 +137,21 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
       const hasAccessibility = allFindings.some(f => accessibilityTools.includes(f.tool))
 
       const hasBacklog = !!backlogReq.data
+      const hasEval = !!evalReq.data
+      const hasProto = (protoReq.data?.length ?? 0) > 0
 
       setSectionDone({
         guion: hasScript,
         participantes: hasParticipants,
+        evaluacion_ihc: hasEval,
         tareas: hasTasks,
         sesiones: hasSessions,
         observaciones: hasObservations,
         hallazgos: hasFindings,
         mejoras: hasActions,
         accesibilidad: hasAccessibility,
+        matrices: hasFindings || hasObservations || hasEval,
+        prototipo_ia: hasProto,
         backlog: hasBacklog,
       })
     } catch {

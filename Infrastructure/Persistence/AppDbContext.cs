@@ -19,6 +19,8 @@ public class AppDbContext : DbContext
     public DbSet<Finding> Findings => Set<Finding>();
     public DbSet<ImprovementAction> ImprovementActions => Set<ImprovementAction>();
     public DbSet<SprintBacklog> SprintBacklogs => Set<SprintBacklog>();
+    public DbSet<InterfaceEvaluation> InterfaceEvaluations => Set<InterfaceEvaluation>();
+    public DbSet<GeneratedPrototype> GeneratedPrototypes => Set<GeneratedPrototype>();
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {

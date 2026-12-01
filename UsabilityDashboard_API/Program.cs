@@ -10,19 +10,27 @@ namespace UsabilityDashboard_API
     {
         public static void Main(string[] args)
         {
-            // Cargar variables de entorno desde el archivo .env si existe
-            var envPath = Path.Combine(Directory.GetCurrentDirectory(), ".env");
-            if (File.Exists(envPath))
+            // Cargar variables de entorno desde el archivo .env si existe (directorio actual o padre)
+            var candidateEnvPaths = new[]
             {
+                Path.Combine(Directory.GetCurrentDirectory(), ".env"),
+                Path.Combine(Directory.GetCurrentDirectory(), "..", ".env")
+            };
+            foreach (var envPath in candidateEnvPaths)
+            {
+                if (!File.Exists(envPath)) continue;
                 foreach (var line in File.ReadAllLines(envPath))
                 {
-                    if (string.IsNullOrWhiteSpace(line) || line.StartsWith("#")) continue;
+                    if (string.IsNullOrWhiteSpace(line) || line.TrimStart().StartsWith("#")) continue;
                     var parts = line.Split('=', 2);
                     if (parts.Length == 2)
                     {
-                        Environment.SetEnvironmentVariable(parts[0].Trim(), parts[1].Trim());
+                        var key = parts[0].Trim();
+                        var val = parts[1].Trim().Trim('"').Trim('\'');
+                        Environment.SetEnvironmentVariable(key, val);
                     }
                 }
+                break;
             }
 
             var builder = WebApplication.CreateBuilder(args);
