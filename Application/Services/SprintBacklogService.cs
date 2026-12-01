@@ -113,7 +113,7 @@ namespace Application.Services
             }
 
             // 2. Determinar si usamos IA o el Motor Heurístico Local
-            var apiKey = userApiKey ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+            var apiKey = GeminiClientHelper.GetApiKey(userApiKey);
 
             if (!string.IsNullOrEmpty(apiKey))
             {
@@ -276,29 +276,10 @@ ESTRUCTURA JSON REQUERIDA:
                 }
             };
 
-            var model = GetGeminiModel();
-            var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
-            var httpContent = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json");
-
-            var response = await _httpClient.PostAsync(url, httpContent);
-            response.EnsureSuccessStatusCode();
-
-            var responseBody = await response.Content.ReadAsStringAsync();
-            var jsonDoc = JsonDocument.Parse(responseBody);
-
-            // Extraer el texto generado por Gemini
-            var rawText = jsonDoc.RootElement
-                .GetProperty("candidates")[0]
-                .GetProperty("content")
-                .GetProperty("parts")[0]
-                .GetProperty("text")
-                .GetString();
-
-            if (string.IsNullOrEmpty(rawText))
-                throw new Exception("El modelo de IA devolvió una respuesta vacía.");
+            var (rawText, _) = await GeminiClientHelper.GenerateContentAsync(requestBody, apiKey, perModelTimeoutSeconds: 45);
 
             // Limpieza del formato del texto (algunas veces el modelo envuelve la respuesta en ```json ... ``` a pesar del config)
-            rawText = CleanJsonString(rawText);
+            rawText = GeminiClientHelper.CleanJsonString(rawText);
 
             // Validar que sea un JSON compatible
             var backlogData = JsonSerializer.Deserialize<SprintBacklogDataModel>(rawText, new JsonSerializerOptions
@@ -559,8 +540,8 @@ ESTRUCTURA JSON REQUERIDA:
 
         public async Task<string> ChatAsync(string prompt, string activePageName, string contextJson)
         {
-            var apiKey = Environment.GetEnvironmentVariable("GEMINI_API_KEY");
-            if (string.IsNullOrWhiteSpace(apiKey) || apiKey.Contains("TU_API_KEY") || apiKey.Contains("AQUI"))
+            var apiKey = GeminiClientHelper.GetApiKey();
+            if (string.IsNullOrWhiteSpace(apiKey))
             {
                 return "⚠️ **Asistente de Copiloto IA:** El servidor no tiene configurada una API Key de Gemini válida. Configura la variable de entorno `GEMINI_API_KEY` en el archivo `.env` del servidor para habilitar el asistente de IA.";
             }
@@ -630,28 +611,7 @@ INSTRUCCIONES DE RESPUESTA:
 
             try
             {
-                var model = GetGeminiModel();
-                var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
-                var httpContent = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json");
-
-                var response = await _httpClient.PostAsync(url, httpContent);
-
-                if (!response.IsSuccessStatusCode)
-                {
-                    var errorBody = await response.Content.ReadAsStringAsync();
-                    return $"⚠️ **Asistente de Copiloto IA:** No se pudo conectar con el servicio de IA (código {response.StatusCode}). Verifica que tu `GEMINI_API_KEY` sea válida. Detalle: {errorBody}";
-                }
-
-                var responseBody = await response.Content.ReadAsStringAsync();
-                var jsonDoc = JsonDocument.Parse(responseBody);
-
-                var reply = jsonDoc.RootElement
-                    .GetProperty("candidates")[0]
-                    .GetProperty("content")
-                    .GetProperty("parts")[0]
-                    .GetProperty("text")
-                    .GetString();
-
+                var (reply, _) = await GeminiClientHelper.GenerateContentAsync(requestBody, apiKey, perModelTimeoutSeconds: 40);
                 return reply ?? "El modelo de IA devolvió una respuesta vacía.";
             }
             catch (Exception ex)

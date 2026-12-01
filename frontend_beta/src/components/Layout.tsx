@@ -37,8 +37,8 @@ const phases = [
             { to: '/mejoras', icon: Lightbulb, label: 'Acciones de Mejora', detail: 'Plan de mejoras', sectionKey: 'mejoras' },
             { to: '/accesibilidad', icon: ShieldCheck, label: 'Accesibilidad', detail: 'Auditorías WAVE, Stark, Lighthouse', sectionKey: 'accesibilidad' },
             { to: '/matrices', icon: Grid3X3, label: 'Matrices y Mejoras', detail: 'Heatmaps, priorización y trazabilidad', sectionKey: 'matrices' },
-            { to: '/prototipo-ia', icon: Wand2, label: 'Prototipo IA', detail: 'Interfaz reconstruida por IA', sectionKey: 'prototipo_ia' },
             { to: '/backlog', icon: ClipboardList, label: 'Sprint Backlog', detail: 'Backlog de desarrollo ágil', sectionKey: 'backlog' },
+            { to: '/prototipo-ia', icon: Wand2, label: 'Prototipo IA', detail: 'Interfaz reconstruida por IA', sectionKey: 'prototipo_ia' },
         ]
     }
 ]

@@ -5,7 +5,7 @@ import { useToast } from '../App'
 import { extractErrorMessage } from '../hooks/useApiError'
 import {
     Grid3X3, Download, Printer, CheckCircle2, XCircle, AlertTriangle,
-    Layers, GitBranch, Target, Clock
+    Layers, GitBranch, Target, Clock, ArrowLeft, ArrowRight
 } from 'lucide-react'
 
 interface CriterionItem {
@@ -469,6 +469,67 @@ export default function Matrices() {
                     )}
                 </div>
             )}
+
+            {/* Barra de navegación entre matrices */}
+            {(() => {
+                const orderedTabs: { id: 'tasks' | 'priority' | 'methods' | 'traceability'; short: string }[] = [
+                    { id: 'tasks', short: '1. Participante × Tarea' },
+                    { id: 'priority', short: '2. Severidad × Frecuencia' },
+                    { id: 'methods', short: '3. Nielsen / Gestalt / SUS' },
+                    { id: 'traceability', short: '4. Trazabilidad' },
+                ]
+                const currentIdx = orderedTabs.findIndex(t => t.id === activeTab)
+                const prevTab = currentIdx > 0 ? orderedTabs[currentIdx - 1] : null
+                const nextTab = currentIdx < orderedTabs.length - 1 ? orderedTabs[currentIdx + 1] : null
+
+                const goToTab = (id: 'tasks' | 'priority' | 'methods' | 'traceability') => {
+                    setActiveTab(id)
+                    const contentEl = document.querySelector('.layout-content')
+                    if (contentEl) contentEl.scrollTo({ top: 0, behavior: 'smooth' })
+                    else window.scrollTo({ top: 0, behavior: 'smooth' })
+                }
+
+                return (
+                    <div
+                        className="card-layout print:hidden"
+                        style={{
+                            padding: 'var(--space-4) var(--space-5)',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: 'var(--space-3)',
+                            marginTop: 'var(--space-2)'
+                        }}
+                    >
+                        <button
+                            type="button"
+                            onClick={() => prevTab && goToTab(prevTab.id)}
+                            disabled={!prevTab}
+                            className="btn btn-secondary"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: prevTab ? 1 : 0.45 }}
+                        >
+                            <ArrowLeft size={16} aria-hidden="true" />
+                            {prevTab ? `Anterior: ${prevTab.short}` : 'Primera matriz'}
+                        </button>
+
+                        <span style={{ fontSize: 'var(--font-size-xs)', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                            Matriz {currentIdx + 1} de {orderedTabs.length}
+                        </span>
+
+                        <button
+                            type="button"
+                            onClick={() => nextTab && goToTab(nextTab.id)}
+                            disabled={!nextTab}
+                            className="btn btn-primary"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: nextTab ? 1 : 0.45 }}
+                        >
+                            {nextTab ? `Siguiente: ${nextTab.short}` : 'Última matriz'}
+                            <ArrowRight size={16} aria-hidden="true" />
+                        </button>
+                    </div>
+                )
+            })()}
         </div>
     )
 }

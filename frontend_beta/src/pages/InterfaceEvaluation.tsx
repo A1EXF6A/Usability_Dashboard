@@ -5,7 +5,7 @@ import { usePlan } from '../context/PlanContext'
 import { extractErrorMessage } from '../hooks/useApiError'
 import {
     Sparkles, Save, Upload, Image as ImageIcon, Code2, CheckCircle2,
-    AlertTriangle, Layers, Users, Gauge, Plus, Trash2, ArrowRight, Wand2
+    AlertTriangle, Layers, Users, Gauge, Plus, Trash2, ArrowRight, ArrowLeft, Wand2
 } from 'lucide-react'
 
 export interface CriterionItem {
@@ -807,6 +807,103 @@ export default function InterfaceEvaluation() {
                     </div>
                 </div>
             )}
+
+            {/* Barra de navegación entre etapas */}
+            {(() => {
+                const orderedTabs: { id: 'interface' | 'heuristics' | 'gestalt' | 'dcu' | 'sus'; short: string }[] = [
+                    { id: 'interface', short: '1. Interfaz y Análisis IA' },
+                    { id: 'heuristics', short: '2. 10 Heurísticas' },
+                    { id: 'gestalt', short: '3. Leyes de Gestalt' },
+                    { id: 'dcu', short: '4. DCU (Persona / Journey)' },
+                    { id: 'sus', short: '5. Cuestionario SUS' },
+                ]
+                const currentIdx = orderedTabs.findIndex(t => t.id === activeTab)
+                const prevTab = currentIdx > 0 ? orderedTabs[currentIdx - 1] : null
+                const nextTab = currentIdx < orderedTabs.length - 1 ? orderedTabs[currentIdx + 1] : null
+
+                const goToTab = (id: 'interface' | 'heuristics' | 'gestalt' | 'dcu' | 'sus') => {
+                    setActiveTab(id)
+                    const contentEl = document.querySelector('.layout-content')
+                    if (contentEl) contentEl.scrollTo({ top: 0, behavior: 'smooth' })
+                    else window.scrollTo({ top: 0, behavior: 'smooth' })
+                }
+
+                return (
+                    <div
+                        className="card-layout"
+                        style={{
+                            padding: 'var(--space-4) var(--space-5)',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: 'var(--space-3)',
+                            marginTop: 'var(--space-2)'
+                        }}
+                    >
+                        <button
+                            type="button"
+                            onClick={() => prevTab && goToTab(prevTab.id)}
+                            disabled={!prevTab}
+                            className="btn btn-secondary"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: prevTab ? 1 : 0.45 }}
+                        >
+                            <ArrowLeft size={16} aria-hidden="true" />
+                            {prevTab ? `Anterior: ${prevTab.short}` : 'Primera etapa'}
+                        </button>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <span style={{ fontSize: 'var(--font-size-xs)', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                                Etapa {currentIdx + 1} de {orderedTabs.length}
+                            </span>
+                            <div style={{ display: 'flex', gap: 6 }}>
+                                {orderedTabs.map((t, i) => (
+                                    <button
+                                        key={t.id}
+                                        type="button"
+                                        onClick={() => goToTab(t.id)}
+                                        title={t.short}
+                                        aria-label={`Ir a ${t.short}`}
+                                        style={{
+                                            width: i === currentIdx ? 22 : 8,
+                                            height: 8,
+                                            borderRadius: 999,
+                                            border: 'none',
+                                            cursor: 'pointer',
+                                            background: i === currentIdx ? 'var(--color-primary)' : 'var(--border-color)',
+                                            transition: 'all 0.2s ease',
+                                            padding: 0
+                                        }}
+                                    />
+                                ))}
+                            </div>
+                        </div>
+
+                        {nextTab ? (
+                            <button
+                                type="button"
+                                onClick={() => goToTab(nextTab.id)}
+                                className="btn btn-primary"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                            >
+                                Siguiente: {nextTab.short}
+                                <ArrowRight size={16} aria-hidden="true" />
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={() => handleSave()}
+                                disabled={!activePlanId || isReadOnly || saving}
+                                className="btn btn-primary"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                            >
+                                <Save size={16} aria-hidden="true" />
+                                {saving ? 'Guardando...' : 'Finalizar y Guardar Evaluación'}
+                            </button>
+                        )}
+                    </div>
+                )
+            })()}
         </div>
     )
 }

@@ -5,7 +5,7 @@ import { useToast } from '../App'
 import { extractErrorMessage } from '../hooks/useApiError'
 import {
     Sparkles, Monitor, Tablet, Smartphone, Download, Copy, Code2,
-    Columns2, Trash2, Wand2, CheckCircle2, RefreshCw, AlertTriangle
+    Columns2, Trash2, Wand2, CheckCircle2, RefreshCw, AlertTriangle, ExternalLink
 } from 'lucide-react'
 
 interface ChangeItem {
@@ -38,8 +38,7 @@ export default function PrototypeBuilder() {
     const [generating, setGenerating] = useState(false)
     const [customInstructions, setCustomInstructions] = useState('')
     const [viewport, setViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop')
-    const [showCompare, setShowCompare] = useState(false)
-    const [showCode, setShowCode] = useState(false)
+    const [viewMode, setViewMode] = useState<'after' | 'compare' | 'before' | 'code'>('after')
 
     const loadData = async (planId: string) => {
         if (!planId) { setLoading(false); return }
@@ -63,6 +62,7 @@ export default function PrototypeBuilder() {
     }, [activePlanId])
 
     const activeProto = prototypes.find(p => p.id === selectedId) || prototypes[0] || null
+    const isFallback = !!activeProto?.generationMode?.toLowerCase().includes('fallback')
 
     const changes: ChangeItem[] = (() => {
         try { return activeProto?.changesSummaryJson ? JSON.parse(activeProto.changesSummaryJson) : [] } catch { return [] }
@@ -74,8 +74,8 @@ export default function PrototypeBuilder() {
         try {
             addToast(
                 iterateFromCurrent
-                    ? 'Iterando interfaz mejorada con IA...'
-                    : 'Construyendo nueva interfaz basada en evaluación IHC, tareas y hallazgos...',
+                    ? 'Iterando interfaz mejorada con Gemini IA...'
+                    : 'Analizando captura, evaluación IHC, hallazgos y backlog para construir el rediseño...',
                 'success'
             )
             const res = await prototypesApi.generate({
@@ -87,7 +87,11 @@ export default function PrototypeBuilder() {
             setPrototypes(prev => [created, ...prev])
             setSelectedId(created.id)
             setCustomInstructions('')
-            addToast(`Interfaz v${created.version} generada (${created.generationMode})`, 'success')
+            if (created.generationMode?.toLowerCase().includes('fallback')) {
+                addToast('Se generó con plantilla local porque Gemini no respondió. Verifica tu GEMINI_API_KEY e intenta de nuevo.', 'error')
+            } else {
+                addToast(`Interfaz v${created.version} construida con ${created.generationMode}`, 'success')
+            }
             refreshGates()
         } catch (err) {
             addToast(extractErrorMessage(err, 'Error al generar el prototipo con IA'), 'error')
@@ -122,6 +126,13 @@ export default function PrototypeBuilder() {
         addToast('Archivo HTML descargado', 'success')
     }
 
+    const handleOpenFullScreen = () => {
+        if (!activeProto) return
+        const blob = new Blob([activeProto.htmlCode], { type: 'text/html;charset=utf-8;' })
+        const url = URL.createObjectURL(blob)
+        window.open(url, '_blank', 'noopener,noreferrer')
+    }
+
     const handleCopyCode = async () => {
         if (!activeProto) return
         await navigator.clipboard.writeText(activeProto.htmlCode)
@@ -144,7 +155,7 @@ export default function PrototypeBuilder() {
                 <div>
                     <h2 className="page-header-title">Constructor de Interfaz Mejorada con IA</h2>
                     <p className="page-header-subtitle">
-                        La IA construye una interfaz web funcional aplicando las mejoras de tus tareas, heurísticas de Nielsen, Gestalt, WCAG y hallazgos
+                        Reconstruye y mejora visual y funcionalmente la interfaz evaluada aplicando tus tareas, heurísticas de Nielsen, Gestalt, WCAG, hallazgos y Sprint Backlog
                     </p>
                 </div>
                 <button
@@ -153,7 +164,7 @@ export default function PrototypeBuilder() {
                     className="btn btn-primary"
                 >
                     <Sparkles size={16} />
-                    {generating ? 'Construyendo interfaz...' : 'Generar Nueva Interfaz con IA'}
+                    {generating ? 'Construyendo interfaz con IA...' : 'Generar Nueva Interfaz con IA'}
                 </button>
             </div>
 
@@ -161,6 +172,15 @@ export default function PrototypeBuilder() {
                 <div className="readonly-banner" role="status">
                     <AlertTriangle size={16} className="flex-shrink-0" />
                     <span>El plan "<strong>{activePlan.projectName}</strong>" está en modo solo lectura.</span>
+                </div>
+            )}
+
+            {isFallback && (
+                <div className="warning-banner" role="alert">
+                    <AlertTriangle size={18} className="flex-shrink-0" />
+                    <div style={{ fontSize: 'var(--font-size-sm)' }}>
+                        <strong>Aviso:</strong> Esta versión se generó con la <strong>plantilla local de respaldo</strong> ({activeProto?.generationMode}). Haz clic en <strong>"Generar Nueva Interfaz con IA"</strong> para reconstruir la interfaz real con Gemini.
+                    </div>
                 </div>
             )}
 
@@ -172,8 +192,8 @@ export default function PrototypeBuilder() {
                     className="form-input"
                     style={{ flex: 1, minWidth: 260 }}
                     placeholder={activeProto
-                        ? 'Pide un ajuste sobre la interfaz (ej: "Haz el formulario en 2 pasos y aumenta el contraste del botón principal")...'
-                        : 'Instrucciones adicionales opcionales para la IA (ej: "Enfócate en la pantalla de checkout móvil")...'}
+                        ? 'Pide mejoras específicas (ej: "Agrega botón para crear cliente en modal, mejora las tarjetas KPI y agrega filtro por estado")...'
+                        : 'Instrucciones adicionales opcionales para el rediseño IA (ej: "Mantén la barra lateral y mejora la tabla de clientes")...'}
                     disabled={isReadOnly || generating}
                 />
                 {activeProto && (
@@ -192,8 +212,8 @@ export default function PrototypeBuilder() {
                 <div className="empty-state-card" style={{ padding: 'var(--space-12)' }}>
                     <Wand2 size={48} className="empty-state-icon" style={{ color: 'var(--color-primary)' }} />
                     <h3 className="empty-state-title">Aún no se ha construido una interfaz rediseñada</h3>
-                    <p className="empty-state-subtitle" style={{ maxWidth: 520, margin: '8px auto 16px' }}>
-                        Haz clic en <strong>"Generar Nueva Interfaz con IA"</strong> para que Gemini analice automáticamente tus tareas, sesiones, evaluación Nielsen/Gestalt/SUS, hallazgos y mejoras, y construya una nueva interfaz funcional lista para probar.
+                    <p className="empty-state-subtitle" style={{ maxWidth: 540, margin: '8px auto 16px' }}>
+                        Haz clic en <strong>"Generar Nueva Interfaz con IA"</strong> para que Gemini inspeccione tu captura original, tus tareas, evaluación Nielsen/Gestalt/SUS, hallazgos, acciones de mejora y Sprint Backlog, y construya el rediseño interactivo completo.
                     </p>
                     <button onClick={() => handleGenerate(false)} disabled={!activePlanId || isReadOnly || generating} className="btn btn-primary">
                         <Sparkles size={16} /> Construir Primera Interfaz con IA
@@ -201,7 +221,7 @@ export default function PrototypeBuilder() {
                 </div>
             ) : (
                 <div style={{ display: 'grid', gap: 'var(--space-5)' }}>
-                    {/* Toolbar de versiones y viewport */}
+                    {/* Toolbar de versiones, modos de vista y viewport */}
                     <div className="card-layout" style={{ padding: 'var(--space-3) var(--space-4)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                             <span style={{ fontSize: 'var(--font-size-xs)', fontWeight: 700, color: 'var(--text-secondary)' }}>Versión:</span>
@@ -214,10 +234,31 @@ export default function PrototypeBuilder() {
                                     v{p.version}
                                 </button>
                             ))}
-                            <span className="badge badge-enprogreso">{activeProto.generationMode}</span>
+                            <span className={`badge ${isFallback ? 'badge-alta' : 'badge-completada'}`}>{activeProto.generationMode}</span>
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            {/* Modos de visualización */}
+                            <button onClick={() => setViewMode('after')} className={`btn btn-sm ${viewMode === 'after' ? 'btn-primary' : 'btn-secondary'}`}>
+                                Después (Rediseño)
+                            </button>
+                            {originalScreenshot && (
+                                <>
+                                    <button onClick={() => setViewMode('before')} className={`btn btn-sm ${viewMode === 'before' ? 'btn-primary' : 'btn-secondary'}`}>
+                                        Antes (Original)
+                                    </button>
+                                    <button onClick={() => setViewMode('compare')} className={`btn btn-sm ${viewMode === 'compare' ? 'btn-primary' : 'btn-secondary'}`}>
+                                        <Columns2 size={14} /> Lado a Lado
+                                    </button>
+                                </>
+                            )}
+                            <button onClick={() => setViewMode('code')} className={`btn btn-sm ${viewMode === 'code' ? 'btn-primary' : 'btn-secondary'}`}>
+                                <Code2 size={14} /> Código
+                            </button>
+
+                            <span style={{ width: 1, height: 20, background: 'var(--border-color)', margin: '0 4px' }} />
+
+                            {/* Viewport */}
                             <button onClick={() => setViewport('desktop')} className={`btn btn-sm ${viewport === 'desktop' ? 'btn-primary' : 'btn-secondary'}`} title="Vista Escritorio">
                                 <Monitor size={14} />
                             </button>
@@ -227,13 +268,9 @@ export default function PrototypeBuilder() {
                             <button onClick={() => setViewport('mobile')} className={`btn btn-sm ${viewport === 'mobile' ? 'btn-primary' : 'btn-secondary'}`} title="Vista Móvil">
                                 <Smartphone size={14} />
                             </button>
-                            {originalScreenshot && (
-                                <button onClick={() => setShowCompare(!showCompare)} className={`btn btn-sm ${showCompare ? 'btn-primary' : 'btn-secondary'}`}>
-                                    <Columns2 size={14} /> {showCompare ? 'Ocultar Antes/Después' : 'Antes vs. Después'}
-                                </button>
-                            )}
-                            <button onClick={() => setShowCode(!showCode)} className={`btn btn-sm ${showCode ? 'btn-primary' : 'btn-secondary'}`}>
-                                <Code2 size={14} /> {showCode ? 'Ver Vista Previa' : 'Ver Código'}
+
+                            <button onClick={handleOpenFullScreen} className="btn btn-sm btn-secondary" title="Abrir en pantalla completa (nueva pestaña)">
+                                <ExternalLink size={14} /> Pantalla Completa
                             </button>
                             <button onClick={handleCopyCode} className="btn btn-sm btn-secondary" title="Copiar HTML">
                                 <Copy size={14} />
@@ -249,41 +286,58 @@ export default function PrototypeBuilder() {
                         </div>
                     </div>
 
-                    {/* Vista previa / Comparativa / Código */}
-                    {showCode ? (
+                    {/* Área de visualización */}
+                    {viewMode === 'code' ? (
                         <div className="card-layout" style={{ padding: 'var(--space-4)' }}>
-                            <pre style={{ margin: 0, maxHeight: 560, overflow: 'auto', fontSize: 12, fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
+                            <pre style={{ margin: 0, maxHeight: 620, overflow: 'auto', fontSize: 12, fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
                                 {activeProto.htmlCode}
                             </pre>
                         </div>
+                    ) : viewMode === 'before' && originalScreenshot ? (
+                        <div className="card-layout" style={{ padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                            <div style={{ fontWeight: 700, fontSize: 'var(--font-size-sm)', color: 'var(--color-error)' }}>ANTES — Interfaz Original Evaluada</div>
+                            <div style={{ background: 'var(--bg-secondary)', padding: 16, borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-color)', textAlign: 'center' }}>
+                                <img
+                                    src={originalScreenshot}
+                                    alt="Interfaz original"
+                                    style={{ maxWidth: '100%', maxHeight: 680, objectFit: 'contain', borderRadius: 'var(--radius-md)' }}
+                                />
+                            </div>
+                        </div>
                     ) : (
-                        <div style={{ display: 'grid', gridTemplateColumns: showCompare && originalScreenshot ? '1fr 1fr' : '1fr', gap: 'var(--space-4)' }}>
-                            {showCompare && originalScreenshot && (
+                        <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: viewMode === 'compare' && originalScreenshot ? 'repeat(auto-fit, minmax(460px, 1fr))' : '1fr',
+                            gap: 'var(--space-4)'
+                        }}>
+                            {viewMode === 'compare' && originalScreenshot && (
                                 <div className="card-layout" style={{ padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 10 }}>
                                     <div style={{ fontWeight: 700, fontSize: 'var(--font-size-sm)', color: 'var(--color-error)' }}>ANTES — Interfaz Original Evaluada</div>
-                                    <img
-                                        src={originalScreenshot}
-                                        alt="Interfaz original"
-                                        style={{ width: '100%', maxHeight: 580, objectFit: 'contain', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}
-                                    />
+                                    <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-secondary)', padding: 12, borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-color)' }}>
+                                        <img
+                                            src={originalScreenshot}
+                                            alt="Interfaz original"
+                                            style={{ width: '100%', maxHeight: 660, objectFit: 'contain', borderRadius: 'var(--radius-md)' }}
+                                        />
+                                    </div>
                                 </div>
                             )}
 
                             <div className="card-layout" style={{ padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                                     <div style={{ fontWeight: 700, fontSize: 'var(--font-size-sm)', color: 'var(--color-success)' }}>
                                         DESPUÉS — {activeProto.title}
                                     </div>
                                     <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Viewport: {viewport}</span>
                                 </div>
-                                <div style={{ display: 'flex', justifyContent: 'center', background: 'var(--bg-secondary)', padding: 12, borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-color)' }}>
+                                <div style={{ display: 'flex', justifyContent: 'center', background: 'var(--bg-secondary)', padding: 10, borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-color)', overflowX: 'auto' }}>
                                     <iframe
                                         title={`Prototipo ${activeProto.title}`}
                                         srcDoc={activeProto.htmlCode}
                                         sandbox="allow-scripts allow-forms"
                                         style={{
                                             width: viewportWidth,
-                                            height: 600,
+                                            height: 680,
                                             border: '1px solid var(--border-color)',
                                             borderRadius: 'var(--radius-md)',
                                             background: '#ffffff',

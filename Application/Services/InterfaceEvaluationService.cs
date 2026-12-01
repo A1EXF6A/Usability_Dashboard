@@ -86,8 +86,8 @@ namespace Application.Services
             if (plan == null)
                 throw new KeyNotFoundException("El plan de prueba especificado no existe.");
 
-            var apiKey = Environment.GetEnvironmentVariable("GEMINI_API_KEY")?.Trim().Trim('"').Trim('\'');
-            if (string.IsNullOrWhiteSpace(apiKey) || apiKey.Contains("TU_API_KEY"))
+            var apiKey = GeminiClientHelper.GetApiKey();
+            if (string.IsNullOrWhiteSpace(apiKey))
             {
                 return BuildFallbackAnalysis(plan, dto);
             }
@@ -188,26 +188,9 @@ Reglas:
                     }
                 };
 
-                var model = GetGeminiModel();
-                var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
-                var httpContent = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json");
+                var (rawText, modelUsed) = await GeminiClientHelper.GenerateContentAsync(requestBody, apiKey, perModelTimeoutSeconds: 60);
 
-                var response = await _httpClient.PostAsync(url, httpContent);
-                response.EnsureSuccessStatusCode();
-
-                var responseBody = await response.Content.ReadAsStringAsync();
-                var jsonDoc = JsonDocument.Parse(responseBody);
-                var rawText = jsonDoc.RootElement
-                    .GetProperty("candidates")[0]
-                    .GetProperty("content")
-                    .GetProperty("parts")[0]
-                    .GetProperty("text")
-                    .GetString();
-
-                if (string.IsNullOrWhiteSpace(rawText))
-                    return BuildFallbackAnalysis(plan, dto);
-
-                rawText = CleanJsonString(rawText);
+                rawText = GeminiClientHelper.CleanJsonString(rawText);
                 using var parsed = JsonDocument.Parse(rawText);
                 var root = parsed.RootElement;
 
@@ -222,7 +205,7 @@ Reglas:
                     HeuristicsJson = heuristicsJson,
                     GestaltJson = gestaltJson,
                     SuggestedFindingsJson = findingsJson,
-                    GenerationMode = $"Gemini AI ({model})"
+                    GenerationMode = $"Gemini AI ({modelUsed})"
                 };
             }
             catch (Exception ex)

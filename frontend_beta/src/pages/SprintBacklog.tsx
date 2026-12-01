@@ -222,7 +222,7 @@ export default function SprintBacklog() {
 
         setIsGenerating(true)
         try {
-            addToast(useAI ? 'Analizando datos y generando con IA (Gemini 2.5 Flash)...' : 'Generando backlog estructurado con el Motor Local...', 'success')
+            addToast(useAI ? 'Analizando datos y generando con IA (Gemini)...' : 'Generando backlog estructurado con el Motor Local...', 'success')
 
             const reqData = {
                 testPlanId: activePlanId,
