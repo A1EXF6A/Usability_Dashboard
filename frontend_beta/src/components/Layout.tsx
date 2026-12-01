@@ -19,7 +19,6 @@ const phases = [
         items: [
             { to: '/guion', icon: MessageSquareText, label: 'Guión del Moderador', detail: 'Instrucciones del moderador', sectionKey: 'guion' },
             { to: '/participantes', icon: Users, label: 'Participantes', detail: 'Directorio de usuarios', sectionKey: 'participantes' },
-            { to: '/evaluacion-metodos', icon: Layers, label: 'Evaluación IHC', detail: 'Nielsen, Gestalt, DCU y SUS', sectionKey: 'evaluacion_ihc' },
         ]
     },
     {
@@ -28,6 +27,7 @@ const phases = [
             { to: '/tareas', icon: ListChecks, label: 'Gestión de Tareas', detail: 'Escenarios y criterios', sectionKey: 'tareas' },
             { to: '/sesiones', icon: CalendarRange, label: 'Sesiones de Prueba', detail: 'Agenda de trabajo de campo', sectionKey: 'sesiones' },
             { to: '/observaciones', icon: Eye, label: 'Observaciones', detail: 'Registro de resultados', sectionKey: 'observaciones' },
+            { to: '/evaluacion-metodos', icon: Layers, label: 'Evaluación IHC', detail: 'Nielsen, Gestalt, DCU y SUS', sectionKey: 'evaluacion_ihc' },
         ]
     },
     {
