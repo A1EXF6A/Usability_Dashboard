@@ -8,5 +8,6 @@ namespace Application.Interfaces
     public interface IDashboardService
     {
         Task<DashboardStatsDto> GetStatsAsync(Guid? testPlanId);
+        Task<DashboardMatricesDto> GetMatricesAsync(Guid testPlanId);
     }
 }

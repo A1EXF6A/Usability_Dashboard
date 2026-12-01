@@ -3,7 +3,7 @@ import { Outlet, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
     LayoutDashboard, FileText, ListChecks, MessageSquareText,
     Eye, Search, Lightbulb, ChevronRight, FolderKanban, Sparkles, Users, CalendarRange,
-    Menu, X, Lock, ShieldCheck, ClipboardList, Sun, Moon
+    Menu, X, Lock, ShieldCheck, ClipboardList, Sun, Moon, Layers, Grid3X3, Wand2
 } from 'lucide-react'
 import { usePlan } from '../context/PlanContext'
 import { useTheme } from '../context/ThemeContext'
@@ -19,6 +19,7 @@ const phases = [
         items: [
             { to: '/guion', icon: MessageSquareText, label: 'Guión del Moderador', detail: 'Instrucciones del moderador', sectionKey: 'guion' },
             { to: '/participantes', icon: Users, label: 'Participantes', detail: 'Directorio de usuarios', sectionKey: 'participantes' },
+            { to: '/evaluacion-metodos', icon: Layers, label: 'Evaluación IHC', detail: 'Nielsen, Gestalt, DCU y SUS', sectionKey: 'evaluacion_ihc' },
         ]
     },
     {
@@ -32,10 +33,12 @@ const phases = [
     {
         title: 'Fase 3 — Análisis y Cierre',
         items: [
-            { to: '/backlog', icon: ClipboardList, label: 'Sprint Backlog', detail: 'Backlog de desarrollo ágil', sectionKey: 'backlog' },
             { to: '/hallazgos', icon: Search, label: 'Hallazgos', detail: 'Síntesis de problemas', sectionKey: 'hallazgos' },
             { to: '/mejoras', icon: Lightbulb, label: 'Acciones de Mejora', detail: 'Plan de mejoras', sectionKey: 'mejoras' },
             { to: '/accesibilidad', icon: ShieldCheck, label: 'Accesibilidad', detail: 'Auditorías WAVE, Stark, Lighthouse', sectionKey: 'accesibilidad' },
+            { to: '/matrices', icon: Grid3X3, label: 'Matrices y Mejoras', detail: 'Heatmaps, priorización y trazabilidad', sectionKey: 'matrices' },
+            { to: '/prototipo-ia', icon: Wand2, label: 'Prototipo IA', detail: 'Interfaz reconstruida por IA', sectionKey: 'prototipo_ia' },
+            { to: '/backlog', icon: ClipboardList, label: 'Sprint Backlog', detail: 'Backlog de desarrollo ágil', sectionKey: 'backlog' },
         ]
     }
 ]

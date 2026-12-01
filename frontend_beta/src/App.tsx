@@ -15,6 +15,9 @@ import TestSessions from './pages/TestSessions'
 import SessionRunner from './pages/SessionRunner'
 import Accessibility from './pages/Accessibility'
 import SprintBacklog from './pages/SprintBacklog'
+import InterfaceEvaluation from './pages/InterfaceEvaluation'
+import Matrices from './pages/Matrices'
+import PrototypeBuilder from './pages/PrototypeBuilder'
 
 interface Toast {
   id: number
@@ -78,6 +81,9 @@ export default function App() {
               <Route path="mejoras" element={<ImprovementActions />} />
               <Route path="accesibilidad" element={<Accessibility />} />
               <Route path="backlog" element={<SprintBacklog />} />
+              <Route path="evaluacion-metodos" element={<InterfaceEvaluation />} />
+              <Route path="matrices" element={<Matrices />} />
+              <Route path="prototipo-ia" element={<PrototypeBuilder />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>
