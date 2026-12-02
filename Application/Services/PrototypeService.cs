@@ -254,8 +254,12 @@ ESTÁNDARES VISUALES Y DE USABILIDAD OBLIGATORIOS EN EL HTML GENERADO:
    - Botón principal de acción (ej. '+ Nuevo registro' / '+ Nueva cita' / '+ Crear') que abre un **modal accesible** con validación en tiempo real (Prevención y diagnóstico de errores: Nielsen H5 y H9) y agrega el elemento a la tabla en vivo.
    - Notificaciones toast accesibles (`role='status' aria-live='polite'`, Nielsen H1 Visibilidad del estado) y acción de deshacer/cancelar (Nielsen H3 Control y libertad).
    - Toggle de modo claro/oscuro funcional si aporta valor.
-3. **Accesibilidad WCAG 2.1 AA real:**
-   - Contraste ≥ 4.5:1 en textos y botones, `:focus-visible` marcado, `<label for=...>` asociados, `aria-label`, landmarks (`<aside>`, `<header>`, `<main>`), targets táctiles ≥ 44px y diseño responsive (escritorio, tablet y móvil con menú hamburguesa).
+3. **Accesibilidad WCAG 2.1 AA y Diseño 100% Responsive OBLIGATORIO (Escritorio, Tablet y Móvil):**
+   - Contraste ≥ 4.5:1 en textos y botones, `:focus-visible` marcado, `<label for=...>` asociados, `aria-label`, landmarks (`<aside>`, `<header>`, `<main>`), targets táctiles ≥ 44px.
+   - **Media queries obligatorias** en `<style>`:
+     - En `@media (max-width: 820px)` (Tablet y Móvil): el `<aside>`/sidebar DEBE ocultarse fuera de pantalla (`position: fixed; transform: translateX(-100%)`) y mostrarse un botón hamburguesa `☰` en `<header>` que abre/cierra el menú como drawer deslizante con overlay oscuro; `<main>` ocupa el `100%` del ancho (`margin-left: 0`).
+     - En `@media (max-width: 520px)` (Móvil): todas las grillas de KPIs y formularios pasan a `grid-template-columns: 1fr`, el `<header>` usa `flex-wrap: wrap`, y **NUNCA** debe existir scroll horizontal en `body` (`overflow-x: hidden`).
+     - Todas las `<table>` deben ir dentro de un contenedor `<div style='overflow-x:auto'>`.
 4. **Todo en español.**
 
 Devuelve ESTRICTAMENTE un objeto JSON válido (sin markdown fuera del JSON) con esta estructura exacta:

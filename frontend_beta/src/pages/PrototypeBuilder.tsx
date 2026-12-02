@@ -9,6 +9,7 @@ import { useToast } from '../App'
 import { extractErrorMessage } from '../hooks/useApiError'
 import { type ScreenshotItem, parseScreenshots } from '../utils/screenshots'
 import { downloadFullReportMarkdown, printFullReportPdf } from '../utils/fullReportExport'
+import { enhancePrototypeResponsiveHtml } from '../utils/responsivePrototype'
 import {
     Sparkles, Monitor, Tablet, Smartphone, Download, Copy, Code2,
     Columns2, Trash2, Wand2, CheckCircle2, RefreshCw, AlertTriangle,
@@ -182,7 +183,7 @@ export default function PrototypeBuilder() {
 
     const handleDownloadHtml = () => {
         if (!activeProto) return
-        const blob = new Blob([activeProto.htmlCode], { type: 'text/html;charset=utf-8;' })
+        const blob = new Blob([enhancePrototypeResponsiveHtml(activeProto.htmlCode)], { type: 'text/html;charset=utf-8;' })
         const url = URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = url
@@ -195,7 +196,7 @@ export default function PrototypeBuilder() {
 
     const handleOpenFullScreen = () => {
         if (!activeProto) return
-        const blob = new Blob([activeProto.htmlCode], { type: 'text/html;charset=utf-8;' })
+        const blob = new Blob([enhancePrototypeResponsiveHtml(activeProto.htmlCode)], { type: 'text/html;charset=utf-8;' })
         const url = URL.createObjectURL(blob)
         window.open(url, '_blank', 'noopener,noreferrer')
     }
@@ -452,17 +453,20 @@ export default function PrototypeBuilder() {
                                     </div>
                                     <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Viewport: {viewport}</span>
                                 </div>
-                                <div style={{ display: 'flex', justifyContent: 'center', background: 'var(--bg-secondary)', padding: 10, borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-color)', overflowX: 'auto' }}>
+                                <div style={{ display: 'flex', justifyContent: 'center', background: 'var(--bg-secondary)', padding: 14, borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-color)', overflowX: 'auto' }}>
                                     <iframe
+                                        key={`${activeProto.id}-${viewport}`}
                                         title={`Prototipo ${activeProto.title}`}
-                                        srcDoc={activeProto.htmlCode}
+                                        srcDoc={enhancePrototypeResponsiveHtml(activeProto.htmlCode)}
                                         sandbox="allow-scripts allow-forms"
                                         style={{
                                             width: viewportWidth,
-                                            height: 680,
-                                            border: '1px solid var(--border-color)',
-                                            borderRadius: 'var(--radius-md)',
+                                            maxWidth: '100%',
+                                            height: viewport === 'mobile' ? 720 : 680,
+                                            border: viewport === 'desktop' ? '1px solid var(--border-color)' : '8px solid #1e293b',
+                                            borderRadius: viewport === 'mobile' ? 28 : viewport === 'tablet' ? 18 : 'var(--radius-md)',
                                             background: '#ffffff',
+                                            boxShadow: viewport === 'desktop' ? 'none' : '0 12px 32px rgba(15, 23, 42, 0.25)',
                                             transition: 'width 0.25s ease',
                                         }}
                                     />
