@@ -1,11 +1,18 @@
 import { useEffect, useState } from 'react'
-import { prototypesApi, interfaceEvaluationsApi } from '../api'
+import {
+    prototypesApi, interfaceEvaluationsApi, dashboardApi, moderatorScriptsApi,
+    testTasksApi, testSessionsApi, observationLogsApi, findingsApi,
+    improvementActionsApi, sprintBacklogApi
+} from '../api'
 import { usePlan } from '../context/PlanContext'
 import { useToast } from '../App'
 import { extractErrorMessage } from '../hooks/useApiError'
+import { type ScreenshotItem, parseScreenshots } from '../utils/screenshots'
+import { downloadFullReportMarkdown, printFullReportPdf } from '../utils/fullReportExport'
 import {
     Sparkles, Monitor, Tablet, Smartphone, Download, Copy, Code2,
-    Columns2, Trash2, Wand2, CheckCircle2, RefreshCw, AlertTriangle, ExternalLink
+    Columns2, Trash2, Wand2, CheckCircle2, RefreshCw, AlertTriangle,
+    ExternalLink, FileText, Printer
 } from 'lucide-react'
 
 interface ChangeItem {
@@ -33,9 +40,11 @@ export default function PrototypeBuilder() {
 
     const [prototypes, setPrototypes] = useState<PrototypeItem[]>([])
     const [selectedId, setSelectedId] = useState<string>('')
-    const [originalScreenshot, setOriginalScreenshot] = useState<string>('')
+    const [originalScreenshots, setOriginalScreenshots] = useState<ScreenshotItem[]>([])
+    const [activeShotIdx, setActiveShotIdx] = useState(0)
     const [loading, setLoading] = useState(true)
     const [generating, setGenerating] = useState(false)
+    const [exportingReport, setExportingReport] = useState(false)
     const [customInstructions, setCustomInstructions] = useState('')
     const [viewport, setViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop')
     const [viewMode, setViewMode] = useState<'after' | 'compare' | 'before' | 'code'>('after')
@@ -51,7 +60,9 @@ export default function PrototypeBuilder() {
             const list: PrototypeItem[] = protoRes.data ?? []
             setPrototypes(list)
             setSelectedId(prev => (list.some(p => p.id === prev) ? prev : (list[0]?.id || '')))
-            setOriginalScreenshot(evalRes.data?.screenshotBase64 || '')
+            const shots = parseScreenshots(evalRes.data?.screenshotBase64, evalRes.data?.screenshotMimeType)
+            setOriginalScreenshots(shots)
+            setActiveShotIdx(0)
         } finally {
             setLoading(false)
         }
@@ -63,6 +74,7 @@ export default function PrototypeBuilder() {
 
     const activeProto = prototypes.find(p => p.id === selectedId) || prototypes[0] || null
     const isFallback = !!activeProto?.generationMode?.toLowerCase().includes('fallback')
+    const activeShot = originalScreenshots[activeShotIdx] || originalScreenshots[0] || null
 
     const changes: ChangeItem[] = (() => {
         try { return activeProto?.changesSummaryJson ? JSON.parse(activeProto.changesSummaryJson) : [] } catch { return [] }
@@ -75,7 +87,7 @@ export default function PrototypeBuilder() {
             addToast(
                 iterateFromCurrent
                     ? 'Iterando interfaz mejorada con Gemini IA...'
-                    : 'Analizando captura, evaluación IHC, hallazgos y backlog para construir el rediseño...',
+                    : 'Construyendo interfaz a partir de tu revisión previa, capturas, tareas, hallazgos y backlog...',
                 'success'
             )
             const res = await prototypesApi.generate({
@@ -97,6 +109,61 @@ export default function PrototypeBuilder() {
             addToast(extractErrorMessage(err, 'Error al generar el prototipo con IA'), 'error')
         } finally {
             setGenerating(false)
+        }
+    }
+
+    const handleExportFullProcess = async (format: 'md' | 'pdf') => {
+        if (!activePlanId) return
+        setExportingReport(true)
+        try {
+            const [statsRes, scriptRes, tasksRes, sessionsRes, obsRes, evalRes, findingsRes, matricesRes, backlogRes] = await Promise.all([
+                dashboardApi.getStats(activePlanId).catch(() => ({ data: {} })),
+                moderatorScriptsApi.getByPlan(activePlanId).catch(() => ({ data: null })),
+                testTasksApi.getByPlan(activePlanId).catch(() => ({ data: [] })),
+                testSessionsApi.getAll(activePlanId).catch(() => ({ data: [] })),
+                observationLogsApi.getAll().catch(() => ({ data: [] })),
+                interfaceEvaluationsApi.getByPlan(activePlanId).catch(() => ({ data: null })),
+                findingsApi.getByPlan(activePlanId).catch(() => ({ data: [] })),
+                dashboardApi.getMatrices(activePlanId).catch(() => ({ data: null })),
+                sprintBacklogApi.getByPlan(activePlanId).catch(() => ({ data: null })),
+            ])
+
+            const findings = findingsRes.data ?? []
+            const sessions = sessionsRes.data ?? []
+            const sessionIds = new Set(sessions.map((s: any) => s.id))
+            const observations = (obsRes.data ?? []).filter((o: any) => sessionIds.has(o.testSessionId))
+
+            const actionResponses = await Promise.all(
+                findings.map((f: any) => improvementActionsApi.getByFinding(f.id).catch(() => ({ data: [] })))
+            )
+            const actions = actionResponses.flatMap(r => r.data ?? [])
+
+            const bundle = {
+                plan: activePlan,
+                stats: statsRes.data,
+                script: scriptRes.data,
+                tasks: tasksRes.data ?? [],
+                sessions,
+                observations,
+                evaluation: evalRes.data,
+                findings,
+                actions,
+                matrices: matricesRes.data,
+                backlog: backlogRes.data,
+                prototype: activeProto,
+            }
+
+            if (format === 'md') {
+                downloadFullReportMarkdown(bundle)
+                addToast('Reporte integral completo descargado en Markdown (.md)', 'success')
+            } else {
+                printFullReportPdf(bundle)
+                addToast('Vista de Reporte Integral lista para guardar como PDF', 'success')
+            }
+        } catch (err) {
+            addToast(extractErrorMessage(err, 'Error al compilar el reporte integral'), 'error')
+        } finally {
+            setExportingReport(false)
         }
     }
 
@@ -153,9 +220,9 @@ export default function PrototypeBuilder() {
         <div className="page-container">
             <div className="page-header">
                 <div>
-                    <h2 className="page-header-title">Constructor de Interfaz Mejorada con IA</h2>
+                    <h2 className="page-header-title">Prototipo IA y Reporte Integral</h2>
                     <p className="page-header-subtitle">
-                        Reconstruye y mejora visual y funcionalmente la interfaz evaluada aplicando tus tareas, heurísticas de Nielsen, Gestalt, WCAG, hallazgos y Sprint Backlog
+                        Reconstruye la interfaz en base a tu revisión previa, múltiples capturas, tareas, hallazgos y backlog, y exporta todo el proceso en un solo PDF o Markdown
                     </p>
                 </div>
                 <button
@@ -175,6 +242,37 @@ export default function PrototypeBuilder() {
                 </div>
             )}
 
+            {/* Tarjeta destacada: Exportar TODO el proceso en un solo PDF / MD */}
+            <div className="card-layout" style={{ padding: 'var(--space-4) var(--space-5)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, borderLeft: '4px solid var(--color-success)' }}>
+                <div>
+                    <strong style={{ fontSize: 'var(--font-size-sm)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <FileText size={16} style={{ color: 'var(--color-success)' }} />
+                        Resumen Integral de Todo el Proceso (Un solo documento)
+                    </strong>
+                    <p style={{ margin: '2px 0 0', fontSize: 'var(--font-size-xs)', color: 'var(--text-secondary)' }}>
+                        Consolida Plan, Capturas, Revisión del Equipo + IA, Heurísticas, Gestalt, DCU, SUS, Tareas, Matrices, Hallazgos, Acciones de Mejora, Sprint Backlog y Prototipo IA.
+                    </p>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                        onClick={() => handleExportFullProcess('md')}
+                        disabled={!activePlanId || exportingReport}
+                        className="btn btn-secondary"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                    >
+                        <Download size={15} /> {exportingReport ? 'Compilando...' : 'Descargar Todo (.MD)'}
+                    </button>
+                    <button
+                        onClick={() => handleExportFullProcess('pdf')}
+                        disabled={!activePlanId || exportingReport}
+                        className="btn btn-primary"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                    >
+                        <Printer size={15} /> {exportingReport ? 'Compilando...' : 'Ver / Guardar Todo en 1 PDF'}
+                    </button>
+                </div>
+            </div>
+
             {isFallback && (
                 <div className="warning-banner" role="alert">
                     <AlertTriangle size={18} className="flex-shrink-0" />
@@ -192,8 +290,8 @@ export default function PrototypeBuilder() {
                     className="form-input"
                     style={{ flex: 1, minWidth: 260 }}
                     placeholder={activeProto
-                        ? 'Pide mejoras específicas (ej: "Agrega botón para crear cliente en modal, mejora las tarjetas KPI y agrega filtro por estado")...'
-                        : 'Instrucciones adicionales opcionales para el rediseño IA (ej: "Mantén la barra lateral y mejora la tabla de clientes")...'}
+                        ? 'Pide ajustes específicos basados en tu retroalimentación (ej: "Incluye navegación entre las 3 pantallas subidas y agrega filtro en la tabla")...'
+                        : 'Instrucciones adicionales opcionales para el rediseño IA...'}
                     disabled={isReadOnly || generating}
                 />
                 {activeProto && (
@@ -212,8 +310,8 @@ export default function PrototypeBuilder() {
                 <div className="empty-state-card" style={{ padding: 'var(--space-12)' }}>
                     <Wand2 size={48} className="empty-state-icon" style={{ color: 'var(--color-primary)' }} />
                     <h3 className="empty-state-title">Aún no se ha construido una interfaz rediseñada</h3>
-                    <p className="empty-state-subtitle" style={{ maxWidth: 540, margin: '8px auto 16px' }}>
-                        Haz clic en <strong>"Generar Nueva Interfaz con IA"</strong> para que Gemini inspeccione tu captura original, tus tareas, evaluación Nielsen/Gestalt/SUS, hallazgos, acciones de mejora y Sprint Backlog, y construya el rediseño interactivo completo.
+                    <p className="empty-state-subtitle" style={{ maxWidth: 560, margin: '8px auto 16px' }}>
+                        Haz clic en <strong>"Generar Nueva Interfaz con IA"</strong> para que Gemini construya el rediseño interactivo tomando tus {originalScreenshots.length} captura(s), la retroalimentación previa del equipo, tareas, hallazgos, acciones de mejora y Sprint Backlog.
                     </p>
                     <button onClick={() => handleGenerate(false)} disabled={!activePlanId || isReadOnly || generating} className="btn btn-primary">
                         <Sparkles size={16} /> Construir Primera Interfaz con IA
@@ -238,14 +336,13 @@ export default function PrototypeBuilder() {
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            {/* Modos de visualización */}
                             <button onClick={() => setViewMode('after')} className={`btn btn-sm ${viewMode === 'after' ? 'btn-primary' : 'btn-secondary'}`}>
                                 Después (Rediseño)
                             </button>
-                            {originalScreenshot && (
+                            {originalScreenshots.length > 0 && (
                                 <>
                                     <button onClick={() => setViewMode('before')} className={`btn btn-sm ${viewMode === 'before' ? 'btn-primary' : 'btn-secondary'}`}>
-                                        Antes (Original)
+                                        Antes ({originalScreenshots.length})
                                     </button>
                                     <button onClick={() => setViewMode('compare')} className={`btn btn-sm ${viewMode === 'compare' ? 'btn-primary' : 'btn-secondary'}`}>
                                         <Columns2 size={14} /> Lado a Lado
@@ -258,7 +355,6 @@ export default function PrototypeBuilder() {
 
                             <span style={{ width: 1, height: 20, background: 'var(--border-color)', margin: '0 4px' }} />
 
-                            {/* Viewport */}
                             <button onClick={() => setViewport('desktop')} className={`btn btn-sm ${viewport === 'desktop' ? 'btn-primary' : 'btn-secondary'}`} title="Vista Escritorio">
                                 <Monitor size={14} />
                             </button>
@@ -269,7 +365,7 @@ export default function PrototypeBuilder() {
                                 <Smartphone size={14} />
                             </button>
 
-                            <button onClick={handleOpenFullScreen} className="btn btn-sm btn-secondary" title="Abrir en pantalla completa (nueva pestaña)">
+                            <button onClick={handleOpenFullScreen} className="btn btn-sm btn-secondary" title="Abrir en pantalla completa">
                                 <ExternalLink size={14} /> Pantalla Completa
                             </button>
                             <button onClick={handleCopyCode} className="btn btn-sm btn-secondary" title="Copiar HTML">
@@ -293,13 +389,26 @@ export default function PrototypeBuilder() {
                                 {activeProto.htmlCode}
                             </pre>
                         </div>
-                    ) : viewMode === 'before' && originalScreenshot ? (
+                    ) : viewMode === 'before' && activeShot ? (
                         <div className="card-layout" style={{ padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                            <div style={{ fontWeight: 700, fontSize: 'var(--font-size-sm)', color: 'var(--color-error)' }}>ANTES — Interfaz Original Evaluada</div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                                <div style={{ fontWeight: 700, fontSize: 'var(--font-size-sm)', color: 'var(--color-error)' }}>
+                                    ANTES — {activeShot.label}
+                                </div>
+                                {originalScreenshots.length > 1 && (
+                                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                        {originalScreenshots.map((s, idx) => (
+                                            <button key={s.id} onClick={() => setActiveShotIdx(idx)} className={`tab-pill ${idx === activeShotIdx ? 'is-active' : ''}`}>
+                                                #{idx + 1} {s.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
                             <div style={{ background: 'var(--bg-secondary)', padding: 16, borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-color)', textAlign: 'center' }}>
                                 <img
-                                    src={originalScreenshot}
-                                    alt="Interfaz original"
+                                    src={activeShot.dataUrl}
+                                    alt={activeShot.label}
                                     style={{ maxWidth: '100%', maxHeight: 680, objectFit: 'contain', borderRadius: 'var(--radius-md)' }}
                                 />
                             </div>
@@ -307,16 +416,29 @@ export default function PrototypeBuilder() {
                     ) : (
                         <div style={{
                             display: 'grid',
-                            gridTemplateColumns: viewMode === 'compare' && originalScreenshot ? 'repeat(auto-fit, minmax(460px, 1fr))' : '1fr',
+                            gridTemplateColumns: viewMode === 'compare' && activeShot ? 'repeat(auto-fit, minmax(460px, 1fr))' : '1fr',
                             gap: 'var(--space-4)'
                         }}>
-                            {viewMode === 'compare' && originalScreenshot && (
+                            {viewMode === 'compare' && activeShot && (
                                 <div className="card-layout" style={{ padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                                    <div style={{ fontWeight: 700, fontSize: 'var(--font-size-sm)', color: 'var(--color-error)' }}>ANTES — Interfaz Original Evaluada</div>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                                        <div style={{ fontWeight: 700, fontSize: 'var(--font-size-sm)', color: 'var(--color-error)' }}>
+                                            ANTES — {activeShot.label}
+                                        </div>
+                                        {originalScreenshots.length > 1 && (
+                                            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                                                {originalScreenshots.map((s, idx) => (
+                                                    <button key={s.id} onClick={() => setActiveShotIdx(idx)} className={`tab-pill ${idx === activeShotIdx ? 'is-active' : ''}`} style={{ fontSize: 11, padding: '2px 8px' }}>
+                                                        #{idx + 1}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
                                     <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-secondary)', padding: 12, borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-color)' }}>
                                         <img
-                                            src={originalScreenshot}
-                                            alt="Interfaz original"
+                                            src={activeShot.dataUrl}
+                                            alt={activeShot.label}
                                             style={{ width: '100%', maxHeight: 660, objectFit: 'contain', borderRadius: 'var(--radius-md)' }}
                                         />
                                     </div>

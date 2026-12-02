@@ -5,7 +5,6 @@ using Domain.Interfaces;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -16,14 +15,19 @@ namespace Application.Services
     {
         private readonly IRepository<InterfaceEvaluation> _evalRepository;
         private readonly IRepository<TestPlan> _planRepository;
-        private static readonly HttpClient _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+        private readonly IRepository<TestSession> _sessionRepository;
+        private readonly IRepository<Finding> _findingRepository;
 
         public InterfaceEvaluationService(
             IRepository<InterfaceEvaluation> evalRepository,
-            IRepository<TestPlan> planRepository)
+            IRepository<TestPlan> planRepository,
+            IRepository<TestSession> sessionRepository,
+            IRepository<Finding> findingRepository)
         {
             _evalRepository = evalRepository;
             _planRepository = planRepository;
+            _sessionRepository = sessionRepository;
+            _findingRepository = findingRepository;
         }
 
         public async Task<InterfaceEvaluationDto?> GetByPlanIdAsync(Guid planId)
@@ -86,6 +90,14 @@ namespace Application.Services
             if (plan == null)
                 throw new KeyNotFoundException("El plan de prueba especificado no existe.");
 
+            var sessions = (await _sessionRepository.GetAllWithIncludesAsync(x => x.ObservationLogs, x => x.Participant))
+                .Where(s => s.TestPlanId == planId)
+                .ToList();
+
+            var existingFindings = (await _findingRepository.GetAllAsync())
+                .Where(f => f.TestPlanId == planId)
+                .ToList();
+
             var apiKey = GeminiClientHelper.GetApiKey();
             if (string.IsNullOrWhiteSpace(apiKey))
             {
@@ -98,30 +110,73 @@ namespace Application.Services
                     ? string.Join("\n", plan.Tasks.OrderBy(t => t.TaskNumber).Select(t => $"- Tarea #{t.TaskNumber}: {t.Scenario} (Resultado esperado: {t.ExpectedResult})"))
                     : "No hay tareas registradas todavía.";
 
+                var logs = sessions.SelectMany(s => s.ObservationLogs).ToList();
+                var obsBuilder = new StringBuilder();
+                if (logs.Any())
+                {
+                    foreach (var l in logs.Take(15))
+                    {
+                        obsBuilder.AppendLine($"- Éxito: {(l.TaskSuccess ? "Sí" : "No")} | Tiempo: {l.TimeSeconds}s | Errores: {l.ErrorCount} | Severidad: {l.Severity} | Problema: {l.DetectedProblem} | Mejora propuesta por el evaluador: {l.ProposedImprovement} | Comentarios: {l.Comments}");
+                    }
+                }
+                else
+                {
+                    obsBuilder.AppendLine("Aún no se registran observaciones en sesiones.");
+                }
+
+                var findingsText = existingFindings.Any()
+                    ? string.Join("\n", existingFindings.Take(12).Select(f => $"- [{f.Severity}/{f.Category}] {f.Description} -> Rec: {f.Recommendation}"))
+                    : "Aún no se registran hallazgos previos.";
+
+                var screenshots = GeminiClientHelper.ExtractScreenshots(dto.ScreenshotBase64, dto.ScreenshotMimeType, maxImages: 6);
+                var screensDesc = screenshots.Any()
+                    ? string.Join(", ", screenshots.Select((s, i) => $"Captura {i + 1}: {s.Label}"))
+                    : "Ninguna captura adjunta.";
+
                 var htmlSnippet = string.IsNullOrWhiteSpace(dto.OriginalHtml)
                     ? "(No se proporcionó código HTML)"
-                    : dto.OriginalHtml.Length > 12000 ? dto.OriginalHtml.Substring(0, 12000) : dto.OriginalHtml;
+                    : dto.OriginalHtml.Length > 10000 ? dto.OriginalHtml.Substring(0, 10000) : dto.OriginalHtml;
 
-                var prompt = $@"Eres un evaluador experto en Interacción Humano-Computador (IHC), Diseño Centrado en el Usuario (DCU), Heurísticas de Jakob Nielsen, Leyes de Gestalt y Accesibilidad WCAG 2.1 AA.
+                var prompt = $@"Eres un consultor senior en Interacción Humano-Computador (IHC), Diseño Centrado en el Usuario (DCU), Heurísticas de Jakob Nielsen, Leyes de Gestalt y Accesibilidad WCAG 2.1 AA.
 
-Evalúa la interfaz del siguiente proyecto de software:
+IMPORTANTE — ENFOQUE DE TRABAJO HUMANO + IA:
+El equipo evaluador YA REALIZÓ UNA REVISIÓN Y RETROALIMENTACIÓN PREVIA probando la interfaz por su cuenta.
+Tu trabajo NO es reemplazar el criterio del equipo, sino:
+1. Analizar y valorar la retroalimentación previa que el equipo registró (sus notas, puntuaciones manuales en Heurísticas de Nielsen, Leyes de Gestalt, DCU, SUS, observaciones de sesiones con usuarios y hallazgos).
+2. Inspeccionar TODAS las capturas de pantalla adjuntas ({screensDesc}) y el código/notas.
+3. Respetar las evidencias y observaciones válidas que el equipo ya escribió, y COMPLEMENTAR con:
+   - Retroalimentación directa sobre la revisión humana del equipo (`humanReviewFeedback`): qué acertaron, qué podrían afinar y qué detalles adicionales detectaste en las capturas que el equipo pudo pasar por alto.
+   - Completar o enriquecer los criterios de Heurísticas de Nielsen y Leyes de Gestalt que estén vacíos o puedan mejorarse (conservando el contexto real observado por el equipo).
+   - Proponer entre 4 y 6 hallazgos complementarios/prioritarios con mejoras accionables.
+
+CONTEXTO DEL PROYECTO:
 - Proyecto: {plan.ProjectName}
 - Producto: {plan.Product}
 - Módulo evaluado: {plan.EvaluatedModule}
 - Objetivo: {plan.Objective}
 - Perfil de usuario: {plan.UserProfile}
 - URL de referencia: {dto.TargetUrl}
-- Notas / Descripción de la interfaz: {dto.InterfaceNotes}
-- Tareas del plan de pruebas:
-{tasksText}
-- Código HTML/CSS proporcionado (si existe):
-{htmlSnippet}
+- Capturas adjuntas ({screenshots.Count}): {screensDesc}
 
-Si se adjunta una captura de pantalla, inspecciona visualmente el contraste, jerarquía, alineación, agrupación, estados visibles, formularios, navegación y posibles barreras.
+=== RETROALIMENTACIÓN Y REVISIÓN PREVIA DEL EQUIPO HUMANO ===
+- Notas y observaciones previas del evaluador: {dto.InterfaceNotes}
+- Revisión manual previa de Heurísticas de Nielsen: {Truncate(dto.HeuristicsJson, 3000)}
+- Revisión manual previa de Leyes de Gestalt: {Truncate(dto.GestaltJson, 2000)}
+- DCU registrado por el equipo (Persona/Escenario/User Flow/Journey): {Truncate(dto.DcuJson, 1500)}
+- Puntaje SUS registrado por el equipo: {Truncate(dto.SusJson, 500)}
+- Tareas del plan:
+{tasksText}
+- Observaciones de pruebas reales ejecutadas por el equipo:
+{obsBuilder}
+- Hallazgos ya registrados en el plan:
+{findingsText}
+- Código HTML/CSS original (si existe):
+{htmlSnippet}
 
 Devuelve ESTRICTAMENTE un JSON válido (sin texto fuera del JSON) con esta estructura exacta:
 {{
-  ""summary"": ""Resumen ejecutivo del estado actual de usabilidad y principales prioridades de mejora (2-3 frases)."",
+  ""humanReviewFeedback"": ""Retroalimentación constructiva sobre la revisión previa del equipo: valida los puntos fuertes que detectaron, señala brechas adicionales observadas en las múltiples capturas y sugiere qué priorizar."",
+  ""summary"": ""Resumen ejecutivo consolidado combinando la revisión del equipo humano y el complemento de la IA (2-4 frases)."",
   ""heuristics"": [
     {{ ""id"": ""H1"", ""name"": ""Visibilidad del estado del sistema"", ""score"": 2, ""compliant"": false, ""evidence"": ""..."", ""recommendation"": ""..."" }},
     {{ ""id"": ""H2"", ""name"": ""Correspondencia entre el sistema y el mundo real"", ""score"": 1, ""compliant"": true, ""evidence"": ""..."", ""recommendation"": ""..."" }},
@@ -144,38 +199,34 @@ Devuelve ESTRICTAMENTE un JSON válido (sin texto fuera del JSON) con esta estru
   ],
   ""suggestedFindings"": [
     {{
-      ""description"": ""Descripción concreta del hallazgo detectado"",
+      ""description"": ""Descripción concreta del hallazgo (indicando en qué captura/pantalla se observa si aplica)"",
       ""severity"": ""Critical"",
       ""priority"": ""High"",
       ""category"": ""Heurísticas de Nielsen"",
       ""tool"": ""Observación manual"",
-      ""frequency"": ""Evaluación experta"",
+      ""frequency"": ""Evaluación equipo + IA"",
       ""recommendation"": ""Mejora específica y accionable""
     }}
   ]
 }}
 
 Reglas:
-- score en heuristics y gestalt usa la escala de severidad de Nielsen: 0 = Sin problema, 1 = Cosmético, 2 = Menor, 3 = Mayor, 4 = Catastrófico.
-- compliant = true cuando score <= 1, false cuando score >= 2.
-- suggestedFindings debe contener entre 4 y 6 hallazgos clave combinando Heurísticas de Nielsen, Leyes de Gestalt y Accesibilidad WCAG (tool puede ser 'WAVE', 'Lighthouse', 'Stark' o 'Observación manual'; severity en 'Critical'|'High'|'Medium'|'Low'; priority en 'High'|'Medium'|'Low').";
+- score usa escala 0-4 de Nielsen (0=Sin problema, 1=Cosmético, 2=Menor, 3=Mayor, 4=Catastrófico); compliant = score <= 1.
+- severity en 'Critical'|'High'|'Medium'|'Low'; priority en 'High'|'Medium'|'Low'; tool en 'WAVE'|'Lighthouse'|'Stark'|'Observación manual'.";
 
                 var parts = new List<object> { new { text = prompt } };
 
-                if (!string.IsNullOrWhiteSpace(dto.ScreenshotBase64))
+                foreach (var shot in screenshots)
                 {
-                    var (mime, rawB64) = ParseDataUrl(dto.ScreenshotBase64, dto.ScreenshotMimeType);
-                    if (!string.IsNullOrWhiteSpace(rawB64))
+                    parts.Add(new { text = $"[Captura adjunta: {shot.Label}]" });
+                    parts.Add(new
                     {
-                        parts.Add(new
+                        inline_data = new
                         {
-                            inline_data = new
-                            {
-                                mime_type = mime,
-                                data = rawB64
-                            }
-                        });
-                    }
+                            mime_type = shot.MimeType,
+                            data = shot.RawBase64
+                        }
+                    });
                 }
 
                 var requestBody = new
@@ -188,13 +239,14 @@ Reglas:
                     }
                 };
 
-                var (rawText, modelUsed) = await GeminiClientHelper.GenerateContentAsync(requestBody, apiKey, perModelTimeoutSeconds: 60);
+                var (rawText, modelUsed) = await GeminiClientHelper.GenerateContentAsync(requestBody, apiKey, perModelTimeoutSeconds: 65);
 
                 rawText = GeminiClientHelper.CleanJsonString(rawText);
                 using var parsed = JsonDocument.Parse(rawText);
                 var root = parsed.RootElement;
 
                 var summary = root.TryGetProperty("summary", out var sProp) ? sProp.GetString() ?? "" : "";
+                var humanFeedback = root.TryGetProperty("humanReviewFeedback", out var hfProp) ? hfProp.GetString() ?? "" : "";
                 var heuristicsJson = root.TryGetProperty("heuristics", out var hProp) ? hProp.GetRawText() : "[]";
                 var gestaltJson = root.TryGetProperty("gestalt", out var gProp) ? gProp.GetRawText() : "[]";
                 var findingsJson = root.TryGetProperty("suggestedFindings", out var fProp) ? fProp.GetRawText() : "[]";
@@ -202,6 +254,7 @@ Reglas:
                 return new AiInterfaceAnalysisResponseDto
                 {
                     Summary = summary,
+                    HumanReviewFeedback = humanFeedback,
                     HeuristicsJson = heuristicsJson,
                     GestaltJson = gestaltJson,
                     SuggestedFindingsJson = findingsJson,
@@ -243,15 +296,16 @@ Reglas:
 
             var findings = new[]
             {
-                new { description = $"Falta de prevención y diagnóstico claro de errores en {plan.EvaluatedModule} (H5/H9).", severity = "High", priority = "High", category = "Heurísticas de Nielsen", tool = "Observación manual", frequency = "Evaluación experta", recommendation = "Implementar validación inline con mensajes accionables y estado visual claro en cada campo." },
-                new { description = "Contraste visual y jerarquía figura-fondo mejorables en botones y textos secundarios (Gestalt / WCAG AA).", severity = "High", priority = "High", category = "Accesibilidad", tool = "Stark", frequency = "Evaluación experta", recommendation = "Ajustar paleta de colores para cumplir contraste mínimo 4.5:1 y destacar la acción principal." },
-                new { description = "Agrupación inconsistente de controles y falta de regiones comunes claras (Proximidad / Región Común).", severity = "Medium", priority = "Medium", category = "Leyes de Gestalt", tool = "Observación manual", frequency = "Evaluación experta", recommendation = "Reorganizar el layout en secciones con tarjetas, espaciado uniforme y jerarquía visual clara." },
-                new { description = "Retroalimentación del sistema insuficiente durante estados de carga y confirmación (H1).", severity = "Medium", priority = "Medium", category = "Heurísticas de Nielsen", tool = "Lighthouse", frequency = "Evaluación experta", recommendation = "Incorporar estados de carga, notificaciones aria-live y confirmación visible tras cada acción." }
+                new { description = $"Falta de prevención y diagnóstico claro de errores en {plan.EvaluatedModule} (H5/H9).", severity = "High", priority = "High", category = "Heurísticas de Nielsen", tool = "Observación manual", frequency = "Evaluación equipo + IA", recommendation = "Implementar validación inline con mensajes accionables y estado visual claro en cada campo." },
+                new { description = "Contraste visual y jerarquía figura-fondo mejorables en botones y textos secundarios (Gestalt / WCAG AA).", severity = "High", priority = "High", category = "Accesibilidad", tool = "Stark", frequency = "Evaluación equipo + IA", recommendation = "Ajustar paleta de colores para cumplir contraste mínimo 4.5:1 y destacar la acción principal." },
+                new { description = "Agrupación inconsistente de controles y falta de regiones comunes claras (Proximidad / Región Común).", severity = "Medium", priority = "Medium", category = "Leyes de Gestalt", tool = "Observación manual", frequency = "Evaluación equipo + IA", recommendation = "Reorganizar el layout en secciones con tarjetas, espaciado uniforme y jerarquía visual clara." },
+                new { description = "Retroalimentación del sistema insuficiente durante estados de carga y confirmación (H1).", severity = "Medium", priority = "Medium", category = "Heurísticas de Nielsen", tool = "Lighthouse", frequency = "Evaluación equipo + IA", recommendation = "Incorporar estados de carga, notificaciones aria-live y confirmación visible tras cada acción." }
             };
 
             return new AiInterfaceAnalysisResponseDto
             {
-                Summary = $"Evaluación heurística y Gestalt generada para {plan.ProjectName} ({plan.EvaluatedModule}). Se identificaron oportunidades clave en prevención/diagnóstico de errores (H5/H9), visibilidad de estado (H1), contraste WCAG (Figura-Fondo) y agrupación por Proximidad/Región Común.",
+                HumanReviewFeedback = "Se revisó la retroalimentación previa registrada por el equipo. Complementamos los criterios vacíos con recomendaciones enfocadas en prevención de errores (H5/H9), contraste WCAG AA y agrupación Gestalt.",
+                Summary = $"Evaluación consolidada para {plan.ProjectName} ({plan.EvaluatedModule}). Se combinó la revisión inicial del equipo con criterios de Heurísticas de Nielsen, Leyes de Gestalt y accesibilidad.",
                 HeuristicsJson = JsonSerializer.Serialize(heuristics),
                 GestaltJson = JsonSerializer.Serialize(gestalt),
                 SuggestedFindingsJson = JsonSerializer.Serialize(findings),
@@ -259,43 +313,8 @@ Reglas:
             };
         }
 
-        private static (string mime, string rawBase64) ParseDataUrl(string dataUrl, string fallbackMime)
-        {
-            if (string.IsNullOrWhiteSpace(dataUrl)) return ("image/png", "");
-            var trimmed = dataUrl.Trim();
-            if (trimmed.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
-            {
-                var commaIdx = trimmed.IndexOf(',');
-                if (commaIdx > 0)
-                {
-                    var header = trimmed.Substring(5, commaIdx - 5);
-                    var semiIdx = header.IndexOf(';');
-                    var mime = semiIdx > 0 ? header.Substring(0, semiIdx) : header;
-                    var raw = trimmed.Substring(commaIdx + 1);
-                    return (string.IsNullOrWhiteSpace(mime) ? "image/png" : mime, raw);
-                }
-            }
-            return (string.IsNullOrWhiteSpace(fallbackMime) ? "image/png" : fallbackMime, trimmed);
-        }
-
-        private static string CleanJsonString(string raw)
-        {
-            raw = raw.Trim();
-            if (raw.StartsWith("```"))
-            {
-                int index = raw.IndexOf('\n');
-                raw = index != -1 ? raw.Substring(index + 1) : raw.Substring(3);
-                if (raw.EndsWith("```"))
-                    raw = raw.Substring(0, raw.Length - 3);
-            }
-            return raw.Trim();
-        }
-
-        private static string GetGeminiModel()
-        {
-            var model = Environment.GetEnvironmentVariable("GEMINI_MODEL")?.Trim().Trim('"').Trim('\'');
-            return string.IsNullOrWhiteSpace(model) ? "gemini-2.5-flash" : model;
-        }
+        private static string Truncate(string? s, int max) =>
+            string.IsNullOrEmpty(s) ? "" : (s.Length <= max ? s : s.Substring(0, max) + "...");
 
         private static InterfaceEvaluationDto MapToDto(InterfaceEvaluation e) => new()
         {
